@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as P from "../../web/protocol.js";
-import { LAYOUT_KEYS } from "../../web/layout.js";
+import { LAYOUT_KEYS, LAYOUT_SIZE } from "../../web/layout.js";
 import { startBridge } from "./bridge.mjs";
 
 const image = () => join(mkdtempSync(join(tmpdir(), "sf-")), "flash.bin");
@@ -27,6 +27,10 @@ test("name encoding truncates on character boundaries", () => {
 
 test("layout covers 62 physical keys matching the firmware mask", () => {
   assert.equal(LAYOUT_KEYS.length, 62);
+  const thumb = (r, c) => LAYOUT_KEYS.find((k) => k.row === r && k.col === c);
+  assert.equal(thumb(4, 3).r, -15); assert.equal(thumb(4, 10).r, 15); assert.equal(thumb(1, 7).w, 2);
+  assert.ok(LAYOUT_SIZE.w > 17.9 && LAYOUT_SIZE.h > 5.5);
+  assert.ok(LAYOUT_KEYS.every((k) => k.x >= 0 && k.y >= 0));
   const header = readFileSync("firmware/layout_mask.h", "utf8");
   const masks = header.match(/\{ ([^}]+) \}/)[1].split(",").map((s) => parseInt(s, 16));
   const calc = [0, 0, 0, 0, 0];
@@ -44,6 +48,7 @@ test("default blob equals firmware defaults; hello/load", async () => {
     config.profiles.forEach((p, i) => {
       assert.equal(p.name, names[i]);
       assert.deepEqual(p.actions, P.defaultProfile("x").actions);
+      assert.deepEqual(p.color, P.DEFAULT_COLORS[i]);
     });
   });
 });
@@ -53,8 +58,9 @@ test("save, reboot persistence, read-back and stale guard", async () => {
   const edited = await withDevice(path, async (dev) => {
     const { info, config } = await dev.load();
     config.profiles[1].name = "格闘ゲーム";
-    config.profiles[1].actions[0] = P.buttonAction(16);
+    config.profiles[1].actions[0] = P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP | P.ACT.NEXT;
     config.profiles[1].actions[1] = P.ACT.NONE;
+    config.profiles[1].color = [1, 2, 3];
     config.active = 1;
     const rev = await dev.save(config, info.revision);
     assert.equal(rev, 1);
@@ -72,7 +78,8 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     assert.equal(info.revision, 2);
     assert.equal(config.active, 2);
     assert.equal(config.profiles[1].name, "格闘ゲーム");
-    assert.equal(config.profiles[1].actions[0], P.buttonAction(16));
+    assert.equal(config.profiles[1].actions[0], P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP | P.ACT.NEXT);
+    assert.deepEqual(config.profiles[1].color, [1, 2, 3]);
     assert.equal(config.profiles[1].actions[1], P.ACT.NONE);
     assert.equal(config.profiles[0].name, "Default");
     assert.ok(edited);
@@ -85,13 +92,13 @@ test("firmware rejects invalid data the client would not send", async () => {
     assert.throws(() => P.encodeConfig({ ...bad, profiles: bad.profiles.slice(1) }));
     const blank = structuredClone(bad); blank.profiles[0].name = "";
     assert.throws(() => P.encodeConfig(blank), RangeError);
-    const weird = structuredClone(bad); weird.profiles[0].actions[5] = 0x40;
+    const weird = structuredClone(bad); weird.profiles[0].actions[5] = 1 << 22;
     assert.throws(() => P.encodeConfig(weird), RangeError);
     // raw request: out-of-range read and unknown command
     await assert.rejects(dev.request(P.CMD.READ, [0xff, 0xff, 48]), (e) => e.status === P.STATUS.BAD_ARG);
     await assert.rejects(dev.request(99), (e) => e.status === P.STATUS.BAD_CMD);
     // a cell with no physical key (row 4, col 0) is rejected by the device
-    const nokey = structuredClone(bad); nokey.profiles[0].actions[4 * 14] = P.ACT.UP;
+    const nokey = structuredClone(bad); nokey.profiles[0].actions[4 * 14] = P.ACT.UP | P.buttonAction(2);
     await assert.rejects(dev.save(nokey, 0), (e) => e.status === P.STATUS.INVALID);
     assert.equal((await dev.hello()).revision, 0);
   });
@@ -101,7 +108,7 @@ test("timeout then recovery; requests are serialized; disconnect rejects", async
   await withDevice(null, async (dev, hid) => {
     hid.drop = 1;
     await assert.rejects(dev.hello(), (e) => e.kind === "timeout");
-    assert.equal((await dev.hello()).version, 1);
+    assert.equal((await dev.hello()).version, 2);
     const all = await Promise.all([dev.hello(), dev.hello(), dev.hello()]);
     assert.equal(all.length, 3);
   }, {}, { timeoutMs: 200 });

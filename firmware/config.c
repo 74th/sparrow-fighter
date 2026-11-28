@@ -23,26 +23,27 @@ void cfg_default(cfg_t *cfg) {
   memset(cfg, 0, sizeof *cfg);
   static const char *const names[CFG_PROFILES] = {"Default", "Profile 2",
                                                   "Profile 3", "Profile 4"};
+  static const uint8_t colors[CFG_PROFILES][3] = {
+      {0, 80, 255}, {0, 200, 60}, {255, 120, 0}, {220, 0, 160}};
   for (unsigned p = 0; p < CFG_PROFILES; ++p) {
     cfg_profile_t *f = &cfg->profile[p];
     strcpy(f->name, names[p]);
+    memcpy(f->color, colors[p], 3);
     /* The original fixed layout. */
-    f->action[1 * CFG_MATRIX_COLS + 2] = ACT_UP;
-    f->action[2 * CFG_MATRIX_COLS + 1] = ACT_LEFT;
-    f->action[2 * CFG_MATRIX_COLS + 2] = ACT_DOWN;
-    f->action[2 * CFG_MATRIX_COLS + 3] = ACT_RIGHT;
+    cfg_set_action(f, 1 * CFG_MATRIX_COLS + 2, ACT_UP);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 1, ACT_LEFT);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 2, ACT_DOWN);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 3, ACT_RIGHT);
     for (unsigned row = 0; row < 2; ++row)
       for (unsigned col = 0; col < 6; ++col)
-        f->action[row * CFG_MATRIX_COLS + col + 8] = ACT_BUTTON(row * 6 + col);
-    f->action[CFG_INPUT_NUNCHUK_C] = ACT_BUTTON(12);
-    f->action[CFG_INPUT_NUNCHUK_Z] = ACT_BUTTON(13);
+        cfg_set_action(f, row * CFG_MATRIX_COLS + col + 8,
+                       ACT_BUTTON(row * 6 + col));
+    cfg_set_action(f, CFG_INPUT_NUNCHUK_C, ACT_BUTTON(12));
+    cfg_set_action(f, CFG_INPUT_NUNCHUK_Z, ACT_BUTTON(13));
   }
 }
 
-bool cfg_action_valid(uint8_t a) {
-  return a <= ACT_RIGHT ||
-         (a >= ACT_BUTTON_BASE && a < ACT_BUTTON_BASE + ACT_BUTTON_COUNT);
-}
+bool cfg_action_valid(uint32_t a) { return (a & ~ACT_VALID_MASK) == 0; }
 
 /* Non-empty, NUL-terminated within the field, NUL-padded, strict UTF-8
  * without control characters. */
@@ -101,9 +102,10 @@ bool cfg_validate(const cfg_t *cfg) {
     if (!cfg_name_valid(f->name))
       return false;
     for (unsigned i = 0; i < CFG_INPUTS; ++i) {
-      if (!cfg_action_valid(f->action[i]))
+      uint32_t m = cfg_action(f, i);
+      if (!cfg_action_valid(m))
         return false;
-      if (i < CFG_MATRIX_CELLS && f->action[i] &&
+      if (i < CFG_MATRIX_CELLS && m &&
           !cfg_cell_exists(i / CFG_MATRIX_COLS, i % CFG_MATRIX_COLS))
         return false;
     }

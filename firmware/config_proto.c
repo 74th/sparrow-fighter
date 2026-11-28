@@ -13,6 +13,7 @@ void proto_init(proto_t *p, const store_ops_t *ops) {
   memset(p, 0, sizeof *p);
   p->ops = ops;
   p->storage = store_load(ops, &p->live, &p->revision);
+  p->running = p->live.active;
 }
 
 void proto_handle(proto_t *p, const uint8_t *req, uint8_t *resp) {
@@ -34,6 +35,7 @@ void proto_handle(proto_t *p, const uint8_t *req, uint8_t *resp) {
     resp[11] = (uint8_t)(CFG_BLOB_SIZE >> 8);
     wr32(resp + 12, p->revision);
     resp[16] = PROTO_MAX_CHUNK;
+    resp[17] = p->running;
     break;
   case CMD_READ: {
     unsigned off = req[2] | req[3] << 8, len = req[4];
@@ -107,6 +109,7 @@ void proto_handle(proto_t *p, const uint8_t *req, uint8_t *resp) {
         status = ST_FLASH;
       } else {
         p->live = next;
+        p->running = next.active;
         p->revision = rev;
         wr32(resp + 3, rev);
       }

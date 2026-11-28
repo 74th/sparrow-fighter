@@ -41,6 +41,9 @@
         <label class="field">名前
           <input id="name" type="text" autocomplete="off" spellcheck="false">
         </label>
+        <label class="field">LED の色
+          <input id="color" type="color" value="#0050ff">
+        </label>
         <span id="name-count" class="hint"></span>
       </div>
       <div class="row actions">
@@ -51,12 +54,13 @@
         </label>
         <button id="copy" type="button">コピー</button>
       </div>
-      <p class="hint">「使う」で有効にしたプロファイルが、ゲームパッドとして動作します（即時にデバイスへ保存されます）。未保存の変更があるときは切り替えられません。</p>
+      <p class="hint">「● 使用中」は今ゲームパッドとして動作しているプロファイル、「起動時」は電源投入時に使われるプロファイルです。「このプロファイルを使う」は両方をこれに変更し、即時に保存します（未保存の変更があるときは使えません）。キーに「次/前のプロファイル」を割り当てると、本体のキーでも切り替えられます（保存はされず、電源を入れ直すと起動時のプロファイルに戻ります）。LED はプロファイルの色で光ります。</p>
+      <p id="switch-warn" class="hint warn" hidden></p>
     </section>
 
     <section class="card" aria-labelledby="h-layout">
       <h2 id="h-layout">キー割り当て</h2>
-      <p class="hint">スイッチを選び、下の一覧から機能を選びます。矢印キーでスイッチ間を移動できます。</p>
+      <p class="hint">スイッチを選び、下の一覧から機能を選びます（複数選ぶと、1 回の押下で同時に出力されます）。矢印キーでスイッチ間を移動できます。</p>
       <div class="layout-scroll">
         <div id="layout" class="layout" role="group" aria-label="SparrowS v3 の物理レイアウト"></div>
       </div>

@@ -18,17 +18,42 @@ typedef struct {
   uint32_t buttons;
 } pressed_t;
 
-static void press(pressed_t *s, uint8_t action) {
-  if (action >= ACT_BUTTON_BASE)
-    s->buttons |= 1u << (action - ACT_BUTTON_BASE);
-  else if (action == ACT_UP)
-    s->up = true;
-  else if (action == ACT_DOWN)
-    s->down = true;
-  else if (action == ACT_LEFT)
-    s->left = true;
-  else if (action == ACT_RIGHT)
-    s->right = true;
+static void press(pressed_t *s, uint32_t action) {
+  s->up |= (action & ACT_UP) != 0;
+  s->down |= (action & ACT_DOWN) != 0;
+  s->left |= (action & ACT_LEFT) != 0;
+  s->right |= (action & ACT_RIGHT) != 0;
+  s->buttons |= (action >> ACT_BUTTON_BASE) & 0xffffu;
+}
+
+int profile_switch_step(switch_state_t *st, const cfg_profile_t *profile,
+                        const uint16_t rows[5], bool valid, bool c, bool z) {
+  int delta = 0;
+  for (unsigned row = 0; row < CFG_MATRIX_ROWS; ++row) {
+    uint16_t rising = (uint16_t)(rows[row] & ~st->rows[row]);
+    for (unsigned col = 0; rising && col < CFG_MATRIX_COLS; ++col)
+      if (rising & (1u << col)) {
+        uint32_t a = cfg_action(profile, row * CFG_MATRIX_COLS + col);
+        delta += (a & ACT_PROFILE_NEXT) != 0;
+        delta -= (a & ACT_PROFILE_PREV) != 0;
+      }
+    st->rows[row] = rows[row];
+  }
+  c = c && valid;
+  z = z && valid;
+  if (c && !st->c) {
+    uint32_t a = cfg_action(profile, CFG_INPUT_NUNCHUK_C);
+    delta += (a & ACT_PROFILE_NEXT) != 0;
+    delta -= (a & ACT_PROFILE_PREV) != 0;
+  }
+  if (z && !st->z) {
+    uint32_t a = cfg_action(profile, CFG_INPUT_NUNCHUK_Z);
+    delta += (a & ACT_PROFILE_NEXT) != 0;
+    delta -= (a & ACT_PROFILE_PREV) != 0;
+  }
+  st->c = c;
+  st->z = z;
+  return delta > 0 ? 1 : delta < 0 ? -1 : 0;
 }
 
 gamepad_report_t gamepad_map(const cfg_profile_t *profile,
@@ -39,12 +64,12 @@ gamepad_report_t gamepad_map(const cfg_profile_t *profile,
   for (unsigned row = 0; row < CFG_MATRIX_ROWS; ++row)
     for (unsigned col = 0; col < CFG_MATRIX_COLS; ++col)
       if (r[row] & (1u << col))
-        press(&s, profile->action[row * CFG_MATRIX_COLS + col]);
+        press(&s, cfg_action(profile, row * CFG_MATRIX_COLS + col));
   if (valid) {
     if (c)
-      press(&s, profile->action[CFG_INPUT_NUNCHUK_C]);
+      press(&s, cfg_action(profile, CFG_INPUT_NUNCHUK_C));
     if (z)
-      press(&s, profile->action[CFG_INPUT_NUNCHUK_Z]);
+      press(&s, cfg_action(profile, CFG_INPUT_NUNCHUK_Z));
   }
   int horizontal = (int)s.right - (int)s.left;
   int vertical = (int)s.down - (int)s.up;

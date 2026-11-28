@@ -49,12 +49,13 @@ static void test_crc_and_defaults(void) {
   cfg_t c;
   cfg_default(&c);
   assert(cfg_validate(&c));
-  assert(sizeof(cfg_t) == 388);
+  assert(sizeof(cfg_t) == 976);
   /* every mapped default cell exists physically */
   cfg_t bad = c;
-  bad.profile[0].action[4 * 14 + 0] = ACT_UP; /* no key at (4,0) */
+  cfg_set_action(&bad.profile[0], 4 * 14 + 0, ACT_UP); /* no key at (4,0) */
   assert(!cfg_validate(&bad));
-  bad = c; bad.profile[2].action[0] = 0x05; assert(!cfg_validate(&bad));
+  bad = c; cfg_set_action(&bad.profile[2], 0, 1u << 22); assert(!cfg_validate(&bad)); /* reserved bit */
+  bad = c; cfg_set_action(&bad.profile[2], 0, ACT_UP | ACT_BUTTON(5) | ACT_PROFILE_NEXT); assert(cfg_validate(&bad));
   bad = c; bad.active = 4; assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 'a', CFG_NAME_LEN); assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 0, CFG_NAME_LEN); assert(!cfg_validate(&bad));
@@ -75,13 +76,12 @@ static void test_store_basic(void) {
   cfg_default(&c);
   for (unsigned i = 1; i <= 40; ++i) { /* crosses sector switches repeatedly */
     c.active = i % 4;
-    c.profile[0].action[0] = (uint8_t)(i % 5);
-    if (c.profile[0].action[0] > 4) c.profile[0].action[0] = 0;
+    cfg_set_action(&c.profile[0], 0, i % 5);
     assert(store_save(&ops, &c, &rev) && rev == i);
     assert(store_load(&ops, &l, &rev) == STORE_LOADED && rev == i);
     assert(memcmp(&l, &c, sizeof c) == 0);
   }
-  assert(s.erases >= 4 && s.erases <= 6);
+  assert(s.erases >= 8 && s.erases <= 11);
   cfg_t invalid = c; invalid.active = 9;
   assert(!store_save(&ops, &invalid, &rev));
 }
@@ -89,7 +89,7 @@ static void test_store_basic(void) {
 /* Interrupt a save at every possible point and check old-or-new. */
 static void test_store_power_loss(void) {
   for (int prefill = 0; prefill < 20; ++prefill)
-    for (long budget = 0; budget <= 520; budget += (budget < 20 || budget > 500) ? 1 : 7) {
+    for (long budget = 0; budget <= 1040; budget += (budget < 20 || budget > 1000) ? 1 : 13) {
       sim_t s; sim_blank(&s);
       store_ops_t ops = ops_for(&s);
       cfg_t old, nw, l; uint32_t rev;
@@ -123,7 +123,7 @@ static void test_store_corruption(void) {
   cfg_default(&c);
   assert(store_save(&ops, &c, &rev));
   c.active = 2; assert(store_save(&ops, &c, &rev) && rev == 2);
-  s.mem[512 + 100] ^= 1; /* flip a bit in newest record */
+  s.mem[1024 + 100] ^= 1; /* flip a bit in newest record */
   assert(store_load(&ops, &l, &rev) == STORE_LOADED && rev == 1 && l.active == 0);
   s.mem[100] ^= 1;
   assert(store_load(&ops, &l, &rev) == STORE_RECOVERED);
@@ -134,6 +134,60 @@ static void test_store_corruption(void) {
   assert(store_load(&ops, &l, &rev) == STORE_RECOVERED);
   assert(store_save(&ops, &c, &rev));
   assert(store_load(&ops, &l, &rev) == STORE_LOADED);
+}
+
+
+/* ---- v1 migration ---- */
+typedef struct {
+  uint32_t magic; uint16_t version, size; uint32_t seq;
+  uint8_t blob[388]; uint8_t pad[512 - 12 - 388 - 4]; uint32_t crc;
+} v1rec_t;
+static void put_v1(sim_t *s, unsigned off, uint32_t seq, unsigned active, const char *name0, uint8_t a0, uint8_t a1) {
+  v1rec_t r; memset(&r, 0, sizeof r);
+  r.magic = 0x43505353u; r.version = 1; r.size = 388; r.seq = seq;
+  r.blob[0] = active;
+  for (unsigned p = 0; p < 4; ++p) {
+    uint8_t *f = r.blob + 4 + p * 96;
+    strcpy((char *)f, p == 0 ? name0 : "Profile");
+    f[24 + 0] = a0; f[24 + 1] = a1; f[24 + 16] = 0x10;   /* v1 actions: bytes */
+    f[24 + 70] = 0x1c; f[24 + 71] = 0x1d;
+  }
+  r.crc = cfg_crc32(&r, 508);
+  memcpy(s->mem + off, &r, sizeof r);
+}
+static void test_migration(void) {
+  sim_t s; sim_blank(&s);
+  store_ops_t ops = ops_for(&s);
+  put_v1(&s, 0, 1, 0, "old", 0, 0);
+  put_v1(&s, 512, 2, 3, "Fighting", 1, 0x1f); /* newest: up, button 16 */
+  put_v1(&s, 1024, 3, 1, "torn", 3, 3); s.mem[1024 + 50] ^= 0xff; /* corrupt */
+  cfg_t l; uint32_t rev;
+  assert(store_load(&ops, &l, &rev) == STORE_LOADED && rev == 2 && l.active == 3);
+  assert(!strcmp(l.profile[0].name, "Fighting"));
+  assert(cfg_action(&l.profile[0], 0) == ACT_UP);
+  assert(cfg_action(&l.profile[0], 1) == ACT_BUTTON(15));
+  assert(cfg_action(&l.profile[0], 16) == ACT_BUTTON(0));
+  assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_C) == ACT_BUTTON(12));
+  assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_Z) == ACT_BUTTON(13));
+  assert(l.profile[0].color[2] == 255 && l.profile[1].color[1] == 200); /* default colours */
+  assert(cfg_validate(&l));
+  /* the next save is v2, newer, and does not disturb the v1 data's fallback */
+  l.profile[1].color[0] = 77;
+  assert(store_save(&ops, &l, &rev) && rev == 3);
+  cfg_t l2; assert(store_load(&ops, &l2, &rev) == STORE_LOADED && rev == 3 && !memcmp(&l, &l2, sizeof l));
+  /* v2 record must sit in a blank, 1 KiB-aligned slot after the v1 data */
+  assert(!memcmp(s.mem + 2048 + 12, &l, sizeof l) || !memcmp(s.mem + 1024 + 12, &l, sizeof l));
+  /* power loss while saving over a migrated store keeps the converted config */
+  for (long b = 0; b <= 1030; b += 17) {
+    sim_t t; sim_blank(&t); store_ops_t o = ops_for(&t);
+    put_v1(&t, 0, 5, 2, "keep", 1, 2);
+    cfg_t base; store_load(&o, &base, &rev);
+    cfg_t nw = base; nw.active = 1; t.budget = b;
+    bool ok = store_save(&o, &nw, &rev);
+    t.budget = -1; t.dead = false;
+    cfg_t got; assert(store_load(&o, &got, &rev) == STORE_LOADED);
+    assert(!memcmp(&got, ok ? &nw : &base, sizeof got) || !memcmp(&got, &nw, sizeof got));
+  }
 }
 
 /* ---- protocol ---- */
@@ -175,28 +229,29 @@ static void test_proto(void) {
   proto_t p; proto_init(&p, &ops);
   uint8_t r[64];
   assert(call(&p, r, CMD_HELLO, 0, 0) == ST_OK);
-  assert(r[3] == 1 && r[4] == 4 && r[5] == 24 && r[6] == 5 && r[7] == 14 && r[8] == 0 &&
-         r[9] == STORE_EMPTY && r[10] + (r[11] << 8) == 388 && g32(r + 12) == 0 && r[16] == 48);
+  assert(r[3] == 2 && r[17] == 0 && r[4] == 4 && r[5] == 24 && r[6] == 5 && r[7] == 14 && r[8] == 0 &&
+         r[9] == STORE_EMPTY && r[10] + (r[11] << 8) == 976 && g32(r + 12) == 0 && r[16] == 48);
   /* read whole blob */
   cfg_t def; cfg_default(&def);
-  uint8_t blob[388];
-  for (unsigned off = 0; off < 388; off += 48) {
-    unsigned n = 388 - off < 48 ? 388 - off : 48;
+  uint8_t blob[976];
+  for (unsigned off = 0; off < 976; off += 48) {
+    unsigned n = 976 - off < 48 ? 976 - off : 48;
     uint8_t a[3] = {off & 0xff, off >> 8, n};
     assert(call(&p, r, CMD_READ, a, 3) == ST_OK && r[5] == n);
     memcpy(blob + off, r + 6, n);
   }
-  assert(!memcmp(blob, &def, 388));
+  assert(!memcmp(blob, &def, 976));
   /* bounds */
   { uint8_t a[3] = {0, 0, 0}; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG);
     a[2] = 49; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG);
-    a[0] = 0x80; a[1] = 1; a[2] = 48; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); /* 384+48>388 */
+    a[0] = 0xd0; a[1] = 3; a[2] = 1; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); /* past the end */
     a[0] = 0xff; a[1] = 0xff; a[2] = 48; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); }
   assert(call(&p, r, 99, 0, 0) == ST_BAD_CMD);
   { uint8_t d[1] = {0}; assert(write_chunk(&p, 0, d, 1) == ST_BAD_STATE); }
   /* save */
   cfg_t c = def; c.active = 1; set_name(c.profile[1].name, "Fighting");
-  c.profile[1].action[0] = ACT_BUTTON(3);
+  cfg_set_action(&c.profile[1], 0, ACT_BUTTON(3) | ACT_BUTTON(4) | ACT_PROFILE_NEXT);
+  c.profile[2].color[0] = 9; c.profile[2].color[1] = 8; c.profile[2].color[2] = 7;
   assert(save_blob(&p, &c, 0, 0) == ST_OK && g32(r) == g32(r));
   assert(p.revision == 1 && !memcmp(&p.live, &c, sizeof c));
   proto_t p2; proto_init(&p2, &ops); /* reboot */
@@ -216,20 +271,21 @@ static void test_proto(void) {
     assert(write_chunk(&p, 48, d, 48) == ST_BAD_ARG);   /* gap */
     assert(write_chunk(&p, 0, d, 49) == ST_BAD_ARG);    /* oversize */
     assert(write_chunk(&p, 0, d, 0) == ST_BAD_ARG);
-    uint8_t cm[10] = {0}; p32(cm, p.revision); cm[4] = 132; cm[5] = 1;
+    uint8_t cm[10] = {0}; p32(cm, p.revision); cm[4] = 976 & 255; cm[5] = 976 >> 8;
     assert(call(&p, r, CMD_COMMIT, cm, 10) == ST_BAD_ARG); /* incomplete */ }
   /* invalid contents / bad crc */
-  { cfg_t bad = c; bad.profile[0].action[3] = 0x77;
+  { cfg_t bad = c; cfg_set_action(&bad.profile[0], 3, 1u << 23);
     assert(save_blob(&p, &bad, p.revision, p.revision) == ST_INVALID);
     uint8_t a[16] = {0}; p32(a, p.revision); assert(call(&p, r, CMD_BEGIN, a, 4) == ST_OK);
-    for (unsigned off = 0; off < 388; off += 48) { unsigned n = 388 - off < 48 ? 388 - off : 48; write_chunk(&p, off, (uint8_t *)&c + off, n); }
-    p32(a, p.revision); a[4] = 132; a[5] = 1; p32(a + 6, 1234);
+    for (unsigned off = 0; off < 976; off += 48) { unsigned n = 976 - off < 48 ? 976 - off : 48; write_chunk(&p, off, (uint8_t *)&c + off, n); }
+    p32(a, p.revision); a[4] = 976 & 255; a[5] = 976 >> 8; p32(a + 6, 1234);
     assert(call(&p, r, CMD_COMMIT, a, 10) == ST_BAD_ARG); }
   /* set active */
   { uint8_t a[5]; uint32_t rev = p.revision; p32(a, rev); a[4] = 7;
     assert(call(&p, r, CMD_SET_ACTIVE, a, 5) == ST_BAD_ARG);
     a[4] = 2; assert(call(&p, r, CMD_SET_ACTIVE, a, 5) == ST_OK && g32(r + 3) == rev + 1);
-    assert(p.live.active == 2);
+    assert(p.live.active == 2 && p.running == 2);
+    p.running = 1; assert(call(&p, r, CMD_HELLO, 0, 0) == ST_OK && r[8] == 2 && r[17] == 1);
     p32(a, rev); assert(call(&p, r, CMD_SET_ACTIVE, a, 5) == ST_STALE); }
   /* flash failure leaves live untouched */
   { cfg_t before = p.live; s.budget = 10;
@@ -242,6 +298,7 @@ int main(void) {
   test_store_basic();
   test_store_power_loss();
   test_store_corruption();
+  test_migration();
   test_proto();
   puts("config tests passed");
 }

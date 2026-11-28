@@ -1,5 +1,5 @@
 import * as P from "./protocol.js";
-import { LAYOUT_KEYS } from "./layout.js";
+import { LAYOUT_KEYS, LAYOUT_SIZE } from "./layout.js";
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
@@ -8,7 +8,7 @@ const state = {
   phase: "disconnected", // disconnected | connecting | connected | lost
   busy: false,
   hid: null, dev: null,
-  revision: 0, saved: null, draft: null,
+  revision: 0, saved: null, draft: null, running: 0, poll: null,
   editing: 0, selected: null, // selected input index
   flash: "", // transient result text
 };
@@ -18,12 +18,22 @@ const clone = (c) => structuredClone(c);
 const dirty = () => state.draft && JSON.stringify(state.draft) !== JSON.stringify(state.saved);
 const draftValid = () => state.draft.profiles.every((p) => P.encodeName(p.name).length > 0);
 
-function actionLabel(a) {
-  if (a === P.ACT.NONE) return { short: "", long: "なし", kind: "none" };
-  const dir = { [P.ACT.UP]: ["↑", "十字キー 上"], [P.ACT.DOWN]: ["↓", "十字キー 下"], [P.ACT.LEFT]: ["←", "十字キー 左"], [P.ACT.RIGHT]: ["→", "十字キー 右"] }[a];
-  if (dir) return { short: dir[0], long: dir[1], kind: "dpad" };
-  const n = a - P.ACT.BUTTON_BASE + 1;
-  return { short: "B" + n, long: "ボタン " + n, kind: "button" };
+/** Output names of a mask, in display order. */
+function tokens(mask) {
+  const t = [];
+  if (mask & P.ACT.UP) t.push(["↑", "十字キー 上"]);
+  if (mask & P.ACT.DOWN) t.push(["↓", "十字キー 下"]);
+  if (mask & P.ACT.LEFT) t.push(["←", "十字キー 左"]);
+  if (mask & P.ACT.RIGHT) t.push(["→", "十字キー 右"]);
+  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) if (mask & P.buttonAction(n)) t.push(["B" + n, "ボタン " + n]);
+  if (mask & P.ACT.NEXT) t.push(["次P", "次のプロファイル"]);
+  if (mask & P.ACT.PREV) t.push(["前P", "前のプロファイル"]);
+  return t;
+}
+function actionLabel(mask) {
+  const t = tokens(mask);
+  const kind = mask === 0 ? "none" : mask & (P.ACT.NEXT | P.ACT.PREV) ? "switch" : mask & 0xf && !(mask >> 4) ? "dpad" : "button";
+  return { tokens: t.map((x) => x[0]), long: t.length ? t.map((x) => x[1]).join(" + ") : "なし", kind };
 }
 const inputName = (i) => i === P.INPUT_C ? "ヌンチャク C" : i === P.INPUT_Z ? "ヌンチャク Z" : `行${Math.floor(i / P.COLS) + 1} 列${(i % P.COLS) + 1}`;
 
@@ -33,6 +43,9 @@ function showMessage(text, kind = "") {
   m.className = "notice " + kind;
   m.textContent = text || "";
 }
+
+$("layout").style.setProperty("--lw", LAYOUT_SIZE.w);
+$("layout").style.setProperty("--lh", LAYOUT_SIZE.h);
 
 // ---- rendering ---------------------------------------------------------------
 function render() {
@@ -69,7 +82,10 @@ function render0() {
   // profile tabs
   const box = $("profiles");
   box.replaceChildren(...state.draft.profiles.map((p, i) => {
-    const b = make("button", { type: "button" }, make("span", {}, `${i + 1}. ${p.name || "（名前なし）"}`), make("span", { className: "tag" }, i === act ? "● 使用中" : ""));
+    const tag = [i === state.running ? "● 使用中" : "", i === act ? "起動時" : ""].filter(Boolean).join(" / ");
+    const swatch = make("span", { className: "swatch" });
+    swatch.style.background = P.colorToHex(p.color);
+    const b = make("button", { type: "button" }, make("span", {}, swatch, `${i + 1}. ${p.name || "（名前なし）"}`), make("span", { className: "tag" }, tag));
     b.dataset.fk = "t" + i;
     b.setAttribute("aria-pressed", String(i === state.editing));
     b.onclick = () => { state.editing = i; render(); };
@@ -77,10 +93,16 @@ function render0() {
   }));
   const nameInput = $("name");
   if (document.activeElement !== nameInput || nameInput.value !== prof.name) nameInput.value = prof.name;
+  if ($("color").value !== P.colorToHex(prof.color)) $("color").value = P.colorToHex(prof.color);
+  const hasSwitch = state.draft.profiles.map((p) => p.actions.some((m) => m & (P.ACT.NEXT | P.ACT.PREV)));
+  const warn = $("switch-warn");
+  const missing = hasSwitch.some(Boolean) ? hasSwitch.map((v, i) => (v ? null : i + 1)).filter(Boolean) : [];
+  warn.hidden = missing.length === 0;
+  warn.textContent = missing.length ? `プロファイル ${missing.join("・")} には切替キーがありません。本体のキーで切り替えた後、そのプロファイルからは本体のキーで切り替えられません（電源の入れ直しで起動時のプロファイルに戻ります）。` : "";
   $("name-count").textContent = `${P.nameBytesUsed(prof.name)} / ${P.NAME_LEN - 1} バイト（日本語は 1 文字 3 バイト）` + (prof.name ? "" : " 名前を入力してください");
 
   const writable = connected && !state.busy;
-  $("activate").disabled = !writable || d || state.editing === act;
+  $("activate").disabled = !writable || d || (state.editing === act && state.editing === state.running);
   $("activate").title = d ? "先に保存または破棄してください" : "";
   $("reset-profile").disabled = !state.draft;
   const sel = $("copy-from");
@@ -113,7 +135,11 @@ function decorate(btn, idx, prof) {
   btn.dataset.input = idx;
   btn.dataset.fk = "k" + idx;
   btn.dataset.kind = l.kind;
-  btn.textContent = idx >= P.CELLS ? (idx === P.INPUT_C ? "C" : "Z") + (l.short ? " " + l.short : "") : l.short || "·";
+  const shown = l.tokens.length > 3 ? [...l.tokens.slice(0, 2), "+" + (l.tokens.length - 2)] : l.tokens;
+  const label = idx >= P.CELLS ? [idx === P.INPUT_C ? "C" : "Z", ...shown] : shown.length ? shown : ["·"];
+  const kids = label.map((x) => make("span", { className: "tok", textContent: x }));
+  if (idx < P.CELLS) kids.unshift(make("span", { className: "sub", textContent: `${Math.floor(idx / P.COLS)},${idx % P.COLS}` }));
+  btn.replaceChildren(...kids);
   btn.setAttribute("aria-pressed", String(state.selected === idx));
   btn.setAttribute("aria-label", `${inputName(idx)}: ${l.long}`);
   btn.title = `${inputName(idx)}: ${l.long}`;
@@ -122,8 +148,15 @@ function decorate(btn, idx, prof) {
 
 function keyButton(idx, prof, k) {
   const b = make("button", { type: "button", className: "key" });
-  b.style.left = `calc(var(--u) * ${k.x})`;
-  b.style.top = `calc(var(--u) * ${k.y})`;
+  const u = "var(--u)";
+  b.style.left = `calc(${u} * ${k.x})`;
+  b.style.top = `calc(${u} * ${k.y})`;
+  b.style.width = `calc(${u} * ${k.w} - 3px)`;
+  b.style.height = `calc(${u} * ${k.h} - 3px)`;
+  if (k.r) {
+    b.style.transformOrigin = `calc(${u} * ${k.rx - k.x}) calc(${u} * ${k.ry - k.y})`;
+    b.style.transform = `rotate(${k.r}deg)`;
+  }
   decorate(b, idx, prof);
   b.onkeydown = (e) => arrowNav(e, k);
   return b;
@@ -135,7 +168,7 @@ function arrowNav(e, from) {
   e.preventDefault();
   let best = null, bestScore = Infinity;
   for (const k of LAYOUT_KEYS) {
-    const dx = k.x - from.x, dy = k.y - from.y;
+    const dx = k.x + k.w / 2 - (from.x + from.w / 2), dy = k.y + k.h / 2 - (from.y + from.h / 2);
     const along = dx * dir[0] + dy * dir[1];
     if (along <= 0) continue;
     const across = Math.abs(dx * dir[1]) + Math.abs(dy * dir[0]);
@@ -147,28 +180,33 @@ function arrowNav(e, from) {
 
 function renderPalette(prof) {
   const sel = state.selected;
-  $("picker-title").textContent = sel === null ? "選択中: 未選択（スイッチを選んでください）" : `選択中: ${inputName(sel)}（現在: ${actionLabel(prof.actions[sel]).long}）`;
+  const mask = sel === null ? 0 : prof.actions[sel];
+  $("picker-title").textContent = sel === null ? "選択中: 未選択（スイッチを選んでください）" : `選択中: ${inputName(sel)}（現在: ${actionLabel(mask).long}）`;
   const items = [];
-  const add = (value, label) => {
+  const add = (bits, label, none = false) => {
     const b = make("button", { type: "button", textContent: label });
     b.disabled = sel === null;
-    b.dataset.fk = "p" + value;
-    b.setAttribute("aria-pressed", String(sel !== null && prof.actions[sel] === value));
-    b.onclick = () => assign(value);
+    b.dataset.fk = "p" + bits;
+    b.setAttribute("aria-pressed", String(sel !== null && (none ? mask === 0 : (mask & bits) === bits)));
+    b.onclick = () => assign(bits);
     items.push(b);
   };
-  add(P.ACT.NONE, "なし");
-  items.push(make("span", { className: "sep", textContent: "十字キー" }));
+  const sep = (t) => items.push(make("span", { className: "sep", textContent: t }));
+  add(0, "すべて解除", true);
+  sep("十字キー");
   add(P.ACT.UP, "↑ 上"); add(P.ACT.DOWN, "↓ 下"); add(P.ACT.LEFT, "← 左"); add(P.ACT.RIGHT, "→ 右");
-  items.push(make("span", { className: "sep", textContent: "ボタン" }));
+  sep("ボタン（複数選択可）");
   for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) add(P.buttonAction(n), String(n));
+  sep("プロファイル切替（本体のキーで切り替え）");
+  add(P.ACT.PREV, "前のプロファイル"); add(P.ACT.NEXT, "次のプロファイル");
   $("palette").replaceChildren(...items);
 }
 
 // ---- edits -------------------------------------------------------------------
-function assign(value) {
+function assign(bits) {
   if (state.selected === null) return;
-  state.draft.profiles[state.editing].actions[state.selected] = value;
+  const acts = state.draft.profiles[state.editing].actions;
+  acts[state.selected] = bits === 0 ? 0 : acts[state.selected] & bits ? acts[state.selected] & ~bits : acts[state.selected] | bits;
   state.flash = "";
   render();
 }
@@ -180,9 +218,14 @@ $("name").addEventListener("input", (e) => {
   state.flash = "";
   render();
 });
+$("color").addEventListener("input", (e) => {
+  state.draft.profiles[state.editing].color = P.hexToColor(e.target.value);
+  state.flash = "";
+  render();
+});
 $("reset-profile").onclick = () => {
   const p = state.draft.profiles[state.editing];
-  p.actions = P.defaultProfile("").actions;
+  p.actions = P.defaultProfile("", state.editing).actions;
   state.flash = "";
   render();
 };
@@ -226,12 +269,14 @@ $("activate").onclick = () => guarded(async () => {
   state.revision = rev;
   state.saved.active = state.editing;
   state.draft.active = state.editing;
+  state.running = state.editing;
   state.flash = `プロファイル ${state.editing + 1} を使用中にしました。`;
 });
 
 async function reloadFromDevice() {
   const { info, config } = await state.dev.load();
   state.revision = info.revision;
+  state.running = info.running;
   state.saved = clone(config);
   state.draft = clone(config);
   if (state.selected === null) state.selected = null;
@@ -247,7 +292,29 @@ $("reload").onclick = () => {
 };
 
 // ---- connection --------------------------------------------------------------------
+function stopPolling() { clearInterval(state.poll); state.poll = null; }
+
+/** Shows the profile switched from the board and notices saves from elsewhere. */
+function startPolling() {
+  stopPolling();
+  state.poll = setInterval(async () => {
+    if (state.phase !== "connected" || state.busy || !state.dev) return;
+    try {
+      const info = await state.dev.hello();
+      if (state.busy) return;
+      if (info.revision !== state.revision) {
+        if (!dirty()) { await reloadFromDevice(); state.flash = "他で保存された設定を読み込みました。"; render(); return; }
+        showMessage("デバイスの設定が他で更新されています。保存は拒否されます。「デバイスから再読み込み」で最新を読み込んでください。", "error");
+      }
+      if (info.running !== state.running) { state.running = info.running; render(); }
+    } catch (e) {
+      if (e instanceof P.ProtocolError && e.kind === "closed") lose(); // timeouts while flash is busy are ignored
+    }
+  }, 1000);
+}
+
 function lose() {
+  stopPolling();
   state.dev?.close();
   state.dev = null;
   state.phase = "lost";
@@ -272,6 +339,7 @@ async function attach(hid) {
     }
     state.phase = "connected";
     showMessage("");
+    startPolling();
   } catch (e) {
     state.dev?.close(); state.dev = null; state.phase = state.draft ? "lost" : "disconnected";
     if (e && e.name === "NotAllowedError" || /open the device/i.test(e?.message || "")) {
@@ -293,6 +361,7 @@ $("connect").onclick = async () => {
 };
 $("disconnect").onclick = async () => {
   const hid = state.hid;
+  stopPolling();
   state.dev?.close(); state.dev = null; state.hid = null;
   state.phase = "disconnected"; state.draft = null; state.saved = null; state.flash = "";
   try { await hid?.close(); } catch { /* already gone */ }

@@ -6,7 +6,7 @@ Sparrow Fighter は、分割キーボード **SparrowS v3** を PC 向けの **U
 
 ## ゲームパッド用 UF2 をビルドする
 
-Pico SDK（動作確認に使用した版は 2.1.1）、TinyUSB を含む SDK のサブモジュール、Arm GNU Toolchain（`arm-none-eabi-gcc` と `arm-none-eabi-g++`）、CMake、Ninja、Python 3 を用意します。Pico SDK 2.x で UF2 を生成するには picotool も必要です。SDK が picotool を取得できない環境では、インストール済みの `picotoolConfig.cmake` があるディレクトリを CMake の `-Dpicotool_DIR=パス` で指定できます。[Pico SDK](https://github.com/raspberrypi/pico-sdk)
+Pico SDK（動作確認に使用した版は 2.1.1）、TinyUSB を含む SDK のサブモジュール、Arm GNU Toolchain（`arm-none-eabi-gcc` と `arm-none-eabi-g++`）、CMake、Ninja、Python 3 を用意します。Pico SDK 2.x で UF2 を生成するには picotool も必要です。SDK が picotool を取得できない環境では、インストール済みの `picotoolConfig.cmake` があるディレクトリを CMake の `-Dpicotool_DIR=パス` で指定できます。LED 用の PIO プログラムのために `pioasm` も使います。ホストの GCC が新しくて SDK 同梱の `pioasm` をビルドできない場合は、インストール済みの `pioasmConfig.cmake` があるディレクトリを `-Dpioasm_DIR=パス`（例: `~/.pico-sdk/tools/2.1.1/pioasm`）で指定します。[Pico SDK](https://github.com/raspberrypi/pico-sdk)
 
 ```sh
 export PICO_SDK_PATH=/path/to/pico-sdk
@@ -51,14 +51,17 @@ USB を抜いてから、Wii ヌンチャクを Adafruit Wii Nunchuck Breakout A
 
 Chrome または Edge で設定ページ（`web/index.html`。GitHub Pages では `/sparrow-fighter/`）を開き、「デバイスに接続」から `SparrowS v3 Gamepad` を選びます（サーバー・外部ライブラリ不要。HTTPS か localhost で開いてください）。ローカルで試すには `python3 -m http.server -d web 8000` を実行し、`http://localhost:8000/` を開きます。
 
-- プロファイルは 4 つ。名前（UTF-8 で 23 バイトまで）、62 個の物理スイッチとヌンチャク C/Z の割り当て（なし／十字キー 4 方向／ボタン 1–16）を持ちます。スティックは固定です。
-- 「このプロファイルを使う」で有効なプロファイルを切り替えます（即時に保存）。「デバイスに保存」で名前・割り当てを保存し、読み戻して一致を確認します。状態は 未接続／接続済み・保存済み／未保存の変更あり／切断されました で表示されます。
-- 割り当てはデバイスのフラッシュ末尾 8 KiB（2 セクター）に保存されます。保存は追記式のログで、電源断や書き込み中のリセットが起きても、直前の完全な設定か新しい完全な設定のどちらかで起動します。保存データが壊れていれば初期設定で起動します（スイッチ操作は常に使えます）。
+- プロファイルは 4 つ。名前（UTF-8 で 23 バイトまで）、LED の色、62 個の物理スイッチとヌンチャク C/Z の割り当てを持ちます。スティックは固定です。キー配置は SparrowS v3 の実物（キーの幅、列ごとのずれ、傾いた親指キー）に合わせて表示します。
+- **1 つのキーに複数の出力**を割り当てられます（十字キーの 4 方向、ボタン 1–16 の任意の組み合わせ。1 回の押下で同時に出力）。上と下、左と右の同時出力は従来どおりニュートラルになります。
+- **本体のキーでプロファイルを切り替える**には、キーに「次のプロファイル」または「前のプロファイル」を割り当てます（ヌンチャク C/Z にも割り当て可）。切り替えはフラッシュに書かず、電源を入れ直すと「起動時」のプロファイルに戻ります。切替キーは各プロファイルに割り当ててください（無いプロファイルからは本体で戻れません。ページに警告を表示します）。設定ページは 1 秒ごとに使用中のプロファイルを確認して表示します。
+- **LED** はプロファイルの色で光ります（WS2812、GP10、QMK rev3 と同じ。明るさは QMK の上限 185/255 に合わせています）。LED の個数は CMake の `-DSPARROW_LED_COUNT=n`（既定 1）で変更できます。
+- 「このプロファイルを使う」で、使用中かつ起動時のプロファイルを切り替えます（即時に保存）。「デバイスに保存」で名前・割り当てを保存し、読み戻して一致を確認します。状態は 未接続／接続済み・保存済み／未保存の変更あり／切断されました で表示されます。
+- 割り当てはデバイスのフラッシュ末尾 8 KiB（2 セクター、1 KiB のレコード）に保存されます。以前の版（プロトコル 1）で保存した設定は、そのまま読み込まれ、次回の保存で新形式になります。この版のファームウェアと設定ページは同じ版を使ってください。保存は追記式のログで、電源断や書き込み中のリセットが起きても、直前の完全な設定か新しい完全な設定のどちらかで起動します。保存データが壊れていれば初期設定で起動します（スイッチ操作は常に使えます）。
 - 別のタブ／PC で保存された後の古い画面からの保存は、リビジョン不一致で拒否されます。「デバイスから再読み込み」で最新を読み込んでください。
 - 保存時、フラッシュ消去（約 50 ms、8 回に 1 回）と書き込み（約 1–2 ms）の間はファームウェアが停止し、その間の入力が遅れます。ゲーム中には保存しないでください。
 - ゲームパッド用 UF2 を書き込んでも、フラッシュ末尾の設定は消えません（UF2 は先頭からイメージ分のみ書き込みます）。末尾を含めて消すには `picotool erase` などを使います。リンカースクリプトはフラッシュ容量から末尾 8 KiB を除いてあり、イメージが重なるとビルドに失敗します。
 
-プロトコル（USB HID の独立したベンダー定義インターフェース、使用ページ `0xFF5F`、64 バイトのリクエスト／レスポンス、バージョン 1）は `firmware/config_proto.h` と `openspec/changes/add-webhid-configurator/design.md` にあります。ゲームパッドのコレクションは変更していません。
+プロトコル（USB HID の独立したベンダー定義インターフェース、使用ページ `0xFF5F`、64 バイトのリクエスト／レスポンス、バージョン 2）は `firmware/config_proto.h` と `openspec/changes/add-webhid-configurator/design.md` にあります。ゲームパッドのコレクションは変更していません。
 
 ### Linux で権限エラーになる場合
 
@@ -90,7 +93,7 @@ npm run test:web          # 実ファームウェアのプロトコル処理を�
 node tests/web/browser_smoke.mjs [スクリーンショット保存先]   # Firefox ヘッドレス＋モック WebHID（geckodriver がなければスキップ）
 ```
 
-`web/layout.js` と `firmware/layout_mask.h` は `python3 tools/gen_layout.py <QMK の keyboards/sparrow62/rev3/keyboard.json>` で生成しています。実機の WebHID 接続（Chrome/Edge）と電源断の実機試験は未実施です。
+`web/layout.js` と `firmware/layout_mask.h` は `python3 tools/gen_layout.py <QMK の keyboards/sparrow62/rev3/keyboard.json> <同 keymaps/via/via.json>` で生成しています（行列は keyboard.json、キーの幅・位置・回転は via.json の定義）。実機の WebHID 接続（Chrome/Edge）と電源断の実機試験は未実施です。
 
 ## 周期と実機確認
 

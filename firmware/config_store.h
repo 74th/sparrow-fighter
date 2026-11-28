@@ -4,7 +4,7 @@
 
 #define STORE_SECTOR_SIZE 4096u
 #define STORE_SECTORS 2u
-#define STORE_RECORD_SIZE 512u
+#define STORE_RECORD_SIZE 1024u
 #define STORE_SLOTS (STORE_SECTOR_SIZE / STORE_RECORD_SIZE)
 
 /* Offsets are relative to the start of the 2-sector region. */

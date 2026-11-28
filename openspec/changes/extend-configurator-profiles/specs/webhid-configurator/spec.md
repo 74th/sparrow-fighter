@@ -1,0 +1,38 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Multiple outputs per key
+The firmware SHALL let one input produce any combination of D-pad directions and buttons 1–16.
+
+#### Scenario: Combined output
+- **WHEN** a key mapped to buttons 1 and 2 is pressed
+- **THEN** both buttons are reported.
+
+### Requirement: Board-side profile switching
+The firmware SHALL switch the running profile on the press of an input mapped to next or previous profile, without writing flash, and the saved active profile SHALL remain the boot profile.
+
+#### Scenario: Switch key
+- **WHEN** a key mapped to next profile is pressed
+- **THEN** the following profile becomes active until power cycle or another switch.
+
+### Requirement: Profile LED colour
+Each profile SHALL store an RGB colour, and the board LED SHALL show the colour of the running profile.
+
+#### Scenario: Switch recolours
+- **WHEN** the running profile changes
+- **THEN** the LED shows that profile's colour.
+
+### Requirement: Layout fidelity
+The configurator SHALL draw the physical SparrowS v3 layout including key widths, column stagger and rotated keys.
+
+#### Scenario: Thumb keys
+- **WHEN** the editor is shown
+- **THEN** the thumb keys appear rotated at their physical positions.
+
+### Requirement: Migration
+The firmware SHALL read configuration records written by protocol v1 firmware and keep their mapping and names.
+
+#### Scenario: Upgrade
+- **WHEN** v2 firmware boots with only v1 records
+- **THEN** the same names and mappings are active.

@@ -2,7 +2,7 @@
 #define CONFIG_PROTO_H
 #include "config_store.h"
 
-#define PROTO_VERSION 1
+#define PROTO_VERSION 2
 #define PROTO_PACKET 64
 #define PROTO_MAX_CHUNK 48
 #define PROTO_USAGE_PAGE 0xFF5F
@@ -18,6 +18,7 @@ typedef struct {
   cfg_t live;
   uint32_t revision;
   uint8_t storage; /* store_state_t at boot */
+  uint8_t running; /* profile in use now (RAM only); boots to live.active */
   uint8_t staging[CFG_BLOB_SIZE];
   uint16_t staged;
   bool staging_open;

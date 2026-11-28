@@ -1,18 +1,20 @@
 // Test-only WebHID mock with a tiny in-page implementation of protocol v1.
 (() => {
-  const BLOB = 388, NAME = 24, INPUTS = 72;
+  const BLOB = 976, NAME = 24, INPUTS = 72, PSIZE = NAME + 3 + INPUTS * 3;
   const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
   const blob = new Uint8Array(BLOB);
   const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
+  const colors = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
   names.forEach((n, i) => {
-    const o = 4 + i * (NAME + INPUTS);
+    const o = 4 + i * PSIZE;
     blob.set(new TextEncoder().encode(n), o);
-    const a = (r, c, v) => { blob[o + NAME + r * 14 + c] = v; };
-    a(1, 2, 1); a(2, 1, 3); a(2, 2, 2); a(2, 3, 4);
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) a(r, c + 8, 0x10 + r * 6 + c);
-    blob[o + NAME + 70] = 0x1c; blob[o + NAME + 71] = 0x1d;
+    blob.set(colors[i], o + NAME);
+    const a = (cell, v) => { const q = o + NAME + 3 + cell * 3; blob[q] = v & 255; blob[q + 1] = (v >> 8) & 255; blob[q + 2] = (v >> 16) & 255; };
+    a(1 * 14 + 2, 1); a(2 * 14 + 1, 4); a(2 * 14 + 2, 2); a(2 * 14 + 3, 8);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) a(r * 14 + c + 8, 1 << (4 + r * 6 + c));
+    a(70, 1 << 16); a(71, 1 << 17);
   });
-  let revision = 0, staged = null, rev2 = 0;
+  let revision = 0, staged = null, running = 0;
   const state = { device: null, failNextCommit: false, sent: 0 };
   const listeners = {};
   const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -20,7 +22,7 @@
   function handle(q) {
     const r = new Uint8Array(64); r[0] = q[0]; r[1] = q[1];
     switch (q[0]) {
-      case 1: r.set([1, 4, 24, 5, 14, blob[0], revision ? 0 : 1, BLOB & 255, BLOB >> 8], 3); w32(r, 12, revision); r[16] = 48; break;
+      case 1: r.set([2, 4, 24, 5, 14, blob[0], revision ? 0 : 1, BLOB & 255, BLOB >> 8], 3); w32(r, 12, revision); r[16] = 48; r[17] = running; break;
       case 2: { const off = q[2] | q[3] << 8, len = q[4]; r[3] = q[2]; r[4] = q[3]; r[5] = len; r.set(blob.subarray(off, off + len), 6); break; }
       case 3: if (u32(q, 2) !== revision) r[2] = 4; else staged = new Uint8Array(0); break;
       case 4: { const off = q[2] | q[3] << 8, len = q[4]; if (!staged) r[2] = 3; else if (off !== staged.length) r[2] = 2; else staged = Uint8Array.from([...staged, ...q.subarray(5, 5 + len)]); break; }
@@ -30,7 +32,7 @@
         else if (!staged || staged.length !== BLOB || crc(staged) !== u32(q, 8)) r[2] = 2;
         else { blob.set(staged); revision++; w32(r, 3, revision); }
         break;
-      case 6: if (u32(q, 2) !== revision) r[2] = 4; else if (q[6] > 3) r[2] = 2; else { blob[0] = q[6]; revision++; w32(r, 3, revision); } break;
+      case 6: if (u32(q, 2) !== revision) r[2] = 4; else if (q[6] > 3) r[2] = 2; else { blob[0] = q[6]; running = q[6]; revision++; w32(r, 3, revision); } break;
       default: r[2] = 1;
     }
     return r;
@@ -61,5 +63,6 @@
     state, blob, device,
     disconnect() { hidTarget.dispatchEvent(Object.assign(new Event("disconnect"), { device })); },
     bumpRevision() { revision++; }, // simulates another tab saving
+    setRunning(i) { running = i; }, // simulates a board-side profile switch
   };
 })();

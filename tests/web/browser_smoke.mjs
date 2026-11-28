@@ -56,17 +56,29 @@ try {
   await shot("1-disconnected");
   await click("#connect");
   await wait(async () => (await text("#status")).startsWith("接続済み"), "connected");
+  const keyText = (i) => exec("return Array.from(document.querySelectorAll('[data-input=\"' + arguments[0] + '\"] .tok')).map((e) => e.textContent).join(',')", [i]);
   assert.equal(await exec("return document.querySelectorAll('#layout .key').length"), 62);
-  assert.equal(await exec("return document.querySelector('[data-input=\"16\"]').textContent"), "↑"); // row 1, col 2
+  assert.equal(await keyText(16), "↑"); // row 1, col 2
+  // physical layout: thumb keys are rotated, wide keys are wider than one unit
+  const style = (i, prop) => exec("return document.querySelector('[data-input=\"' + arguments[0] + '\"]').style[arguments[1]]", [i, prop]);
+  assert.match(await style(59, "transform"), /rotate\(-15deg\)/); // row 4, col 3
+  assert.match(await style(66, "transform"), /rotate\(15deg\)/);  // row 4, col 10
+  assert.equal(await style(0, "transform"), "");
+  assert.match(await style(21, "width"), /\* 2 /);                 // row 1, col 7 is 2u wide
   await shot("2-connected");
 
-  // select a key, assign button 16 -> unsaved
+  // select a key, replace B1 on (0,8) by several outputs -> unsaved
   await click('[data-input="0"]');
-  await click('[data-fk="p31"]');
+  await click('[data-fk="p524288"]');            // button 16
+  await click('[data-fk="p1"]');                 // + up
+  await click('[data-fk="p1048576"]');           // + next profile
   assert.equal(await text("#status"), "未保存の変更あり");
-  assert.equal(await exec("return document.querySelector('[data-input=\"0\"]').textContent"), "B16");
-  assert.equal(await exec("return document.getElementById('activate').disabled"), true);
-  // rename (Japanese) and save
+  assert.equal(await keyText(0), "↑,B16,次P");
+  await click('[data-fk="p1"]');                 // toggle up off again
+  assert.equal(await keyText(0), "B16,次P");
+  // LED colour and Japanese name
+  await exec("const c = document.getElementById('color'); c.value = '#102030'; c.dispatchEvent(new Event('input', { bubbles: true }))");
+  assert.match(await text("#switch-warn"), /プロファイル 2・3・4/);
   await wd("POST", `${S}/element/${await q("#name")}/clear`, {});
   await wd("POST", `${S}/element/${await q("#name")}/value`, { text: "格闘ゲーム" });
   await shot("3-dirty");
@@ -74,8 +86,13 @@ try {
   await wait(async () => (await text("#status")).includes("保存済み"), "saved");
   assert.match(await text("#save-state"), /保存しました/);
   assert.equal(await exec("return new TextDecoder().decode(__mock.blob.subarray(4,4+15)).replace(/\\0+$/,'')"), "格闘ゲーム");
-  assert.equal(await exec("return __mock.blob[4+24+0]"), 0x1f);
+  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+24, 4+27))"), [0x10, 0x20, 0x30]);
+  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+27, 4+30))"), [0x00, 0x00, 0x18]); // B16 + next
   await shot("4-saved");
+
+  // board-side switch is shown within a poll interval
+  await exec("__mock.setRunning(2)");
+  await wait(async () => (await text('[data-fk="t2"]')).includes("使用中"), "running profile shown");
 
   // switch active profile 2
   await click('[data-fk="t1"]');

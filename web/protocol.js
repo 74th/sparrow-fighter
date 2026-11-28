@@ -1,4 +1,4 @@
-// Sparrow Fighter configuration protocol v1 (see firmware/config_proto.h).
+// Sparrow Fighter configuration protocol v2 (see firmware/config_proto.h).
 // DOM-free so that it can be tested in Node with a mock HIDDevice.
 
 export const FILTER = { vendorId: 0xcafe, productId: 0x4011, usagePage: 0xff5f, usage: 0x01 };
@@ -11,10 +11,11 @@ export const CELLS = ROWS * COLS;
 export const INPUTS = CELLS + 2; // + Nunchuk C, Z
 export const INPUT_C = CELLS;
 export const INPUT_Z = CELLS + 1;
-export const BLOB_SIZE = 4 + PROFILES * (NAME_LEN + INPUTS);
+export const BLOB_SIZE = 4 + PROFILES * (NAME_LEN + 3 + INPUTS * 3);
 export const MAX_CHUNK = 48;
 
-export const ACT = { NONE: 0, UP: 1, DOWN: 2, LEFT: 3, RIGHT: 4, BUTTON_BASE: 0x10, BUTTON_COUNT: 16 };
+// An input maps to a set of outputs: a 24-bit mask.
+export const ACT = { NONE: 0, UP: 1 << 0, DOWN: 1 << 1, LEFT: 1 << 2, RIGHT: 1 << 3, BUTTON_BASE: 4, BUTTON_COUNT: 16, NEXT: 1 << 20, PREV: 1 << 21, VALID: 0x3fffff };
 export const CMD = { HELLO: 1, READ: 2, BEGIN: 3, WRITE: 4, COMMIT: 5, SET_ACTIVE: 6 };
 export const STATUS = { OK: 0, BAD_CMD: 1, BAD_ARG: 2, BAD_STATE: 3, STALE: 4, INVALID: 5, FLASH: 6 };
 export const STORAGE = { LOADED: 0, EMPTY: 1, RECOVERED: 2 };
@@ -44,8 +45,8 @@ export function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export const actionValid = (a) => (a >= 0 && a <= ACT.RIGHT) || (a >= ACT.BUTTON_BASE && a < ACT.BUTTON_BASE + ACT.BUTTON_COUNT);
-export const buttonAction = (n) => ACT.BUTTON_BASE + n - 1; // n: 1-based
+export const actionValid = (a) => Number.isInteger(a) && a >= 0 && (a & ~ACT.VALID) === 0;
+export const buttonAction = (n) => 1 << (ACT.BUTTON_BASE + n - 1); // n: 1-based
 
 // ---- names -----------------------------------------------------------------
 
@@ -67,9 +68,10 @@ export function nameBytesUsed(name) { return encodeName(name).length; }
 
 // ---- blob ------------------------------------------------------------------
 
-/** config: { active, profiles: [{ name, actions: number[INPUTS] }] } */
+/** config: { active, profiles: [{ name, color: [r,g,b], actions: number[INPUTS] }] } */
 export function encodeConfig(config) {
   if (config.profiles.length !== PROFILES) throw new RangeError("profile count");
+  if (!(config.active >= 0 && config.active < PROFILES)) throw new RangeError("active profile");
   const out = new Uint8Array(BLOB_SIZE);
   out[0] = config.active;
   let p = 4;
@@ -78,10 +80,13 @@ export function encodeConfig(config) {
     if (name.length === 0) throw new RangeError("プロファイル名が空です");
     out.set(name, p);
     p += NAME_LEN;
+    if (prof.color.length !== 3 || !prof.color.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) throw new RangeError("color");
+    out.set(prof.color, p);
+    p += 3;
     if (prof.actions.length !== INPUTS) throw new RangeError("action count");
     for (const a of prof.actions) {
       if (!actionValid(a)) throw new RangeError("invalid action " + a);
-      out[p++] = a;
+      out[p++] = a & 0xff; out[p++] = (a >> 8) & 0xff; out[p++] = (a >> 16) & 0xff;
     }
   }
   return out;
@@ -99,17 +104,23 @@ export function decodeConfig(blob) {
     try { name = dec.decode(field.subarray(0, end < 0 ? NAME_LEN : end)); }
     catch { throw new ProtocolError("プロファイル名が不正です"); }
     p += NAME_LEN;
-    const actions = Array.from(blob.subarray(p, p + INPUTS));
-    p += INPUTS;
+    const color = Array.from(blob.subarray(p, p + 3));
+    p += 3;
+    const actions = [];
+    for (let k = 0; k < INPUTS; k++, p += 3) actions.push(blob[p] | (blob[p + 1] << 8) | (blob[p + 2] << 16));
     if (!actions.every(actionValid)) throw new ProtocolError("割り当て値が不正です");
-    profiles.push({ name, actions });
+    profiles.push({ name, color, actions });
   }
   if (blob[0] >= PROFILES) throw new ProtocolError("有効プロファイルが不正です");
   return { active: blob[0], profiles };
 }
 
+export const DEFAULT_COLORS = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
+export const colorToHex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+export const hexToColor = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
 /** The factory layout (must match cfg_default in firmware/config.c). */
-export function defaultProfile(name) {
+export function defaultProfile(name, index = 0) {
   const a = new Array(INPUTS).fill(ACT.NONE);
   a[1 * COLS + 2] = ACT.UP;
   a[2 * COLS + 1] = ACT.LEFT;
@@ -118,7 +129,7 @@ export function defaultProfile(name) {
   for (let row = 0; row < 2; row++) for (let col = 0; col < 6; col++) a[row * COLS + col + 8] = buttonAction(row * 6 + col + 1);
   a[INPUT_C] = buttonAction(13);
   a[INPUT_Z] = buttonAction(14);
-  return { name, actions: a };
+  return { name, color: [...DEFAULT_COLORS[index]], actions: a };
 }
 
 // ---- device ----------------------------------------------------------------
@@ -207,10 +218,10 @@ export class ConfigDevice {
     const r = await this.request(CMD.HELLO);
     const info = {
       version: r[3], profiles: r[4], nameLen: r[5], rows: r[6], cols: r[7],
-      active: r[8], storage: r[9], blobSize: r[10] | (r[11] << 8), revision: u32(r, 12), maxChunk: r[16],
+      active: r[8], storage: r[9], blobSize: r[10] | (r[11] << 8), revision: u32(r, 12), maxChunk: r[16], running: r[17],
     };
-    if (info.version !== 1) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェアまたはこのページを更新してください`);
-    if (info.profiles !== PROFILES || info.nameLen !== NAME_LEN || info.rows !== ROWS || info.cols !== COLS || info.blobSize !== BLOB_SIZE || info.maxChunk < 1 || info.maxChunk > MAX_CHUNK)
+    if (info.version !== 2) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェア（UF2）とこのページを同じ版に更新してください`);
+    if (info.profiles !== PROFILES || info.nameLen !== NAME_LEN || info.rows !== ROWS || info.cols !== COLS || info.blobSize !== BLOB_SIZE || info.maxChunk < 1 || info.maxChunk > MAX_CHUNK || info.running >= PROFILES)
       throw new ProtocolError("デバイスの構成がこのページと一致しません");
     return info;
   }
