@@ -1,0 +1,131 @@
+# Raspberry Pi Pico で Wii ヌンチャクを確認する
+
+初代 Raspberry Pi Pico（RP2040）で Wii ヌンチャクを読み取り、USB CDC のシリアル端末にスティックの X/Y と C/Z ボタンの状態を表示します。基準設定は I²C **100 kHz**、要求の開始間隔 **5 ms** です。
+
+## 用意するもの
+
+- 2.54 mm ピンヘッダー付きの初代 Raspberry Pi Pico、ブレッドボード、ジャンパー線
+- Wii ヌンチャクと Adafruit Wii Nunchuck Breakout Adapter（#4836）
+- #4836 用の 2.54 mm オスヘッダー、または STEMMA QT / Qwiic（JST-SH 4 ピン）からブレッドボード用のオスピンに変換するケーブル
+- データ通信対応の Micro USB ケーブルと PC
+
+## 3.3 V で配線する
+
+1. USB を抜いた Pico をブレッドボードの中央溝にまたがせます。
+2. 次の 4 本を配線します。Pico を部品面から見て USB 端子を上にすると、左上から物理ピン 1、2 の順です。QT ケーブルを使う場合は、信号名をケーブルのピン配列と照合します。
+3. ヌンチャクの切り欠きを #4836 の `Notch Up!` 側に合わせて差し込みます。
+
+| 信号 | Pico | 物理ピン | Adafruit #4836 |
+| --- | --- | ---: | --- |
+| SDA | GP0 / I²C0 SDA | 1 | SDA |
+| SCL | GP1 / I²C0 SCL | 2 | SCL |
+| 3.3 V | 3V3(OUT) | 36 | VIN（QT 側は電源線） |
+| GND | GND | 38 | GND |
+
+#4836 の `3V` 端子はレギュレーター出力なので開放します。Pico の VBUS と VSYS も開放します。初回は短い配線で、#4836 の SDA/SCL に実装されている各 10 kΩ のプルアップを使います。配線の確認にはメーカー資料を参照してください。[Raspberry Pi Pico 公式ピン配置](https://pip-assets.raspberrypi.com/categories/610-raspberry-pi-pico/documents/RP-008309-DS-1-Pico-R3-A4-Pinout.pdf?disposition=inline)・[Adafruit #4836 の端子と挿し込み方向](https://learn.adafruit.com/adafruit-wii-nunchuck-breakout-adapter/pinouts)
+
+## UF2 をビルドする
+
+Pico SDK（動作確認に使用した版は 2.1.1）、TinyUSB を含む SDK のサブモジュール、Arm GNU Toolchain（`arm-none-eabi-gcc` と `arm-none-eabi-g++`）、CMake、Ninja、Python 3 を用意します。Pico SDK 2.x で UF2 を生成するには picotool も必要です。SDK が picotool を取得できない環境では、インストール済みの `picotoolConfig.cmake` があるディレクトリを CMake の `-Dpicotool_DIR=パス` で指定できます。[Pico SDK](https://github.com/raspberrypi/pico-sdk)
+
+リポジトリのルートで、`PICO_SDK_PATH` を手元の SDK のパスに設定して実行します。
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+for khz in 100 400; do
+    cmake -S . -B "build/nunchuk-${khz}khz" -G Ninja \
+        -DPICO_BOARD=pico -DNUNCHUK_I2C_HZ="${khz}000" -DNUNCHUK_POLL_MS=5 &&
+    cmake --build "build/nunchuk-${khz}khz" || break
+done
+```
+
+| 設定 | UF2 |
+| --- | --- |
+| 100 kHz / 5 ms | `build/nunchuk-100khz/nunchuk_pico.uf2` |
+| 400 kHz / 5 ms | `build/nunchuk-400khz/nunchuk_pico.uf2` |
+
+`NUNCHUK_I2C_HZ` の既定値は `100000` で、比較用に `400000` を指定できます。`NUNCHUK_POLL_MS` は要求の開始間隔の下限で、既定値は `5` です。転送と 2 ms の準備待ちにそれ以上かかる場合、実際の間隔は長くなります。
+
+## Pico に書き込んで入力を見る
+
+1. Pico の BOOTSEL ボタンを押したまま USB で PC につなぎ、`RPI-RP2` ドライブが現れたらボタンを放します。
+2. 100 kHz の `nunchuk_pico.uf2` をドライブにコピーします。Pico が再起動すると USB CDC のシリアルポートが現れます。[Raspberry Pi の BOOTSEL 手順](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html#bootsel-mode)
+3. シリアル端末で Pico のポートを開きます。Linux では `/dev/ttyACM0`、macOS では `/dev/cu.usbmodem*`、Windows ではデバイス マネージャーで確認した `COM` ポートが目安です。Linux で画面表示とログ保存を同時に行う例です。
+
+   ```sh
+   picocom -b 115200 /dev/ttyACM0 | tee nunchuk-100khz.log
+   ```
+
+4. スティックを左右・上下に動かし、中央に戻したときの `X`/`Y` を見ます。各位置とボタン状態は 0.1 秒以上保つと読み取りやすくなります。C のみ、Z のみ、両方、両方を離した順に、`C`/`Z` が `1/0`、`0/1`、`1/1`、`0/0` になることを確認します。
+
+```text
+input  X=128  Y=126  C=0  Z=0
+input  X=243  Y=127  C=1  Z=0
+```
+
+表示値は例です。X/Y は 0〜255 の生値で、入力行は最大 20 回/秒です。検出、初期化、最初の読み取りはそれぞれ `detected`、`initialized`、`first_frame` と表示されます。起動後に端末を開いたときは毎秒の `stats` 行にある `detected`、`initialized`、`first_frames` の累計で確認できます。
+
+| `stats` の項目 | 意味 |
+| --- | --- |
+| `state` / `input` | 接続・初期化・読み取りの状態と入力の有効性 |
+| `i2c_hz` / `sdk_hz` | 指定速度と Pico SDK が返す設定速度 |
+| `poll_ms` / `ready_us` | 要求の開始間隔の下限と書き込み完了後の準備待ち |
+| `success` / `errors` / `timeouts` | 起動後の取得成功数、転送失敗数、そのうちタイムアウトした件数 |
+| `i2c_us` | 直近の成功サンプルでの I²C 書き込みと読み取りの API 呼び出し時間の合計 |
+| `request_to_read_us` | 直近の要求開始から読み取り完了までの時間。準備待ちを含む |
+| `sample_interval_us` | 連続する成功サンプルの読み取り完了間隔。初回と復旧直後は `0` |
+
+転送失敗時は `error stage=… result=… input=invalid` を出し、250 ms 後に再検出します。入力が無効な間は集計行の計測値を `0` とし、X/Y と C/Z の表示を止めます。
+
+実機試験では 100 kHz で 60 秒以上のログを保存します。その後、USB を抜いてヌンチャクを外し、アダプターだけで起動して `state=disconnected input=invalid` と `errors` の増加を確認します。100 kHz で動作を確認できたら、同じ個体・配線・要求間隔で 400 kHz の UF2 を試し、動作可否と計測結果を記録します。
+
+今回の測定値と未確認項目は [Pico 単体試験の記録](docs/nunchuk-pico-bench.md) にまとめています。
+
+## PC 上でプロトコルをテストする
+
+C コンパイラーで、既知のフレームの X/Y と C/Z の全 4 状態、要求と読み取りの計時、NACK・タイムアウト・短い読み取りの注入を検証します。タイムアウト後は同じ状態機械のまま再検出・初期化・取得を確認します。
+
+```sh
+mkdir -p build
+cc -std=c11 -Wall -Wextra -Werror -pedantic -Ifirmware \
+    firmware/nunchuk.c tests/nunchuk_test.c -o build/nunchuk_test
+build/nunchuk_test
+```
+
+## SparrowS v3 ゲームパッド（別ファームウェア）
+
+SparrowS v3 左基板用の標準 USB HID Gamepad です。CDC 試験用とは別の UF2 で、右基板の既存 CH32V003 ファームウェアを利用します。カスタムファームウェアや設定を復元する必要がある場合は、書き込み前に現在のフラッシュを保存できます。
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+cmake -S . -B build/gamepad -G Ninja -DPICO_BOARD=pico
+cmake --build build/gamepad --target sparrows_v3_gamepad
+```
+
+出力は `build/gamepad/sparrows_v3_gamepad.uf2` です。CDC 版は引き続き `nunchuk_pico` ターゲットです。USB を抜いて左右を接続し、ヌンチャクを左 CH10 に接続してから給電します。BOOT を押しながら USB 接続し、UF2 を RPI-RP2 にコピーします。既存のファームウェアに戻すには同じ方法でバックアップを書き戻します。
+
+### 固定割り当て
+
+行・列は QMK rev3 のレイアウトと同じ 0 始まりです。上から行 0–4、左端から列 0–13 です。右側は列 7–13。該当位置にスイッチを実装してください。[QMK rev3 のレイアウト](https://github.com/74th/qmk_firmware_sparrow_keyboard/blob/sparrow/keyboards/sparrow62/rev3/keyboard.json)
+
+| 入力 | 位置 / 出力 |
+| --- | --- |
+| 十字キー上 | 左 `(行 1, 列 2)` |
+| 十字キー左・下・右 | 左 `(2, 1)`・`(2, 2)`・`(2, 3)` |
+| ボタン 1–6 | 右の上段 `(0, 8)`〜`(0, 13)` を左から右 |
+| ボタン 7–12 | 右の次段 `(1, 8)`〜`(1, 13)` を左から右 |
+| ボタン 13・14 | ヌンチャク C・Z |
+| 左スティック X・Y | ヌンチャク X・Y。Y は HID の上が負になるよう反転 |
+
+反対方向の同時押しは各軸をニュートラルにします。スイッチは 5 ms 安定後に確定します。未割り当てスイッチと右拡張4キーは出力されません。スティックの固定中心値は 128 で、個体差によるドリフトがありえます。ヌンチャク未接続・通信失敗時はスティック中心と C/Z 解放、右基板の通信失敗時は右側ボタン解放になります。
+
+### 周期と実機確認
+
+USB エンドポイントの間隔は 1 ms ですが、実際の入力遅延は 1 ms とは限りません。左マトリックスは QMK と同じ列ごと 100 µs の安定待ちを行い、全7列だけでも最低 700 µs です。待機中は USB を処理します。右基板は読み取り完了から 1 ms 以上間隔をあけ、100 kHz の5バイト転送時間や他の I²C 処理が加わります。失敗時は 10 ms 間隔で再試行します。ヌンチャク要求の開始間隔は最低 5 ms です。I²C は共有され、各転送は最大 2 ms のタイムアウト付きですが同期実行されます。したがって 250 µs スキャンや 1 ms 台の入力遅延は保証されず、実機計測は未実施です。
+
+1. PC のゲームコントローラーテスト画面で `SparrowS v3 Gamepad` が認識されることを確認します。
+2. 割り当て表の各スイッチ、複数同時押し、上下・左右の同時押しと斜めを確認します。
+3. ヌンチャクの両軸と C/Z の全状態を確認し、右基板・ヌンチャクをそれぞれ外した状態でも残りの入力が動き、再接続後に復帰することを確認します。配線変更は USB を抜いて行います。
+4. 必要ならロジックアナライザーや USB キャプチャーでスキャン間隔・応答時間を測定します。
+
+ホスト側テストは `cc -std=c11 -Wall -Wextra -Werror -pedantic -Ifirmware firmware/gamepad_logic.c tests/gamepad_test.c -o build/gamepad_test && build/gamepad_test` で実行できます。
