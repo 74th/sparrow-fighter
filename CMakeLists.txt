@@ -11,6 +11,9 @@ set(PICO_BOARD pico CACHE STRING "Pico SDK board")
 if(NOT PICO_BOARD STREQUAL "pico")
     message(FATAL_ERROR "This firmware targets the RP2040 Raspberry Pi Pico (PICO_BOARD=pico).")
 endif()
+# Reserve the last 8 KiB of the 2 MiB flash for the configuration store
+# (firmware/config_store.h); the linker will not place the image there.
+set(PICO_FLASH_SIZE_BYTES "(2 * 1024 * 1024) - 8192")
 include("${PICO_SDK_PATH}/pico_sdk_init.cmake")
 project(nunchuk_pico C CXX ASM)
 pico_sdk_init()
@@ -43,10 +46,12 @@ pico_set_program_description(nunchuk_pico "Wii Nunchuk input and I2C diagnostics
 pico_add_extra_outputs(nunchuk_pico)
 
 add_executable(sparrows_v3_gamepad firmware/gamepad_main.c firmware/gamepad_logic.c
-    firmware/nunchuk.c firmware/usb_descriptors.c)
+    firmware/nunchuk.c firmware/usb_descriptors.c firmware/config.c
+    firmware/config_store.c firmware/config_proto.c)
 target_compile_features(sparrows_v3_gamepad PRIVATE c_std_11)
 target_include_directories(sparrows_v3_gamepad PRIVATE firmware)
-target_link_libraries(sparrows_v3_gamepad PRIVATE pico_stdlib hardware_i2c tinyusb_device tinyusb_board)
+target_link_libraries(sparrows_v3_gamepad PRIVATE pico_stdlib hardware_i2c pico_flash tinyusb_device tinyusb_board)
+target_compile_definitions(sparrows_v3_gamepad PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
 pico_enable_stdio_usb(sparrows_v3_gamepad 0)
 pico_enable_stdio_uart(sparrows_v3_gamepad 0)
 pico_add_extra_outputs(sparrows_v3_gamepad)

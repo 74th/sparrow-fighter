@@ -1,0 +1,112 @@
+// Drives web/ in headless Firefox (via geckodriver) with a mocked navigator.hid.
+// Usage: node tests/web/browser_smoke.mjs [screenshot-dir]   (skips if no Firefox/geckodriver)
+import { createServer } from "node:http";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const shots = process.argv[2];
+if (shots) mkdirSync(shots, { recursive: true });
+if (spawnSync("which", ["geckodriver"]).status !== 0) { console.log("SKIP: geckodriver not found"); process.exit(0); }
+
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const server = createServer((req, res) => {
+  let path = req.url.split("?")[0];
+  if (path === "/") path = "/index.html";
+  let body;
+  try {
+    if (path === "/__mock.js") body = readFileSync("tests/web/mock-hid.js");
+    else body = readFileSync("web" + path);
+  } catch { res.writeHead(404).end(); return; }
+  if (path === "/index.html") body = Buffer.from(body.toString().replace("<script type=\"module\"", '<script src="__mock.js"></script><script type="module"'));
+  res.writeHead(200, { "content-type": types[path.slice(path.lastIndexOf("."))] || "text/plain" }).end(body);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+const port = 4444 + Math.floor(Math.random() * 500);
+const gd = spawn("geckodriver", ["--port", String(port)], { stdio: "ignore" });
+const wd = async (method, path, body) => {
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (j.value?.error) throw new Error(j.value.error + ": " + j.value.message);
+  return j.value;
+};
+let session;
+const cleanup = async () => { try { if (session) await wd("DELETE", `/session/${session}`); } catch {} gd.kill(); server.close(); };
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${port}/status`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  const s = await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "firefox", "moz:firefoxOptions": { args: ["-headless"] } } } });
+  session = s.sessionId;
+  const S = `/session/${session}`;
+  await wd("POST", `${S}/window/rect`, { width: 1100, height: 1000 });
+  const ELEM = "element-6066-11e4-a52e-4f735466cecf";
+  const q = async (css) => (await wd("POST", `${S}/element`, { using: "css selector", value: css }))[ELEM];
+  const click = async (css) => {
+    await exec("document.querySelector(arguments[0]).scrollIntoView({ block: 'center' })", [css]);
+    return wd("POST", `${S}/element/${await q(css)}/click`, {});
+  };
+  const text = async (css) => wd("GET", `${S}/element/${await q(css)}/text`);
+  const exec0 = null;
+  const exec = (script, args = []) => wd("POST", `${S}/execute/sync`, { script, args });
+  const wait = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error("timeout waiting for " + what); };
+  const shot = async (name) => { if (shots) writeFileSync(`${shots}/${name}.png`, Buffer.from(await wd("GET", `${S}/screenshot`), "base64")); };
+
+  await wd("POST", `${S}/url`, { url: base });
+  assert.equal(await text("#status"), "未接続");
+  await shot("1-disconnected");
+  await click("#connect");
+  await wait(async () => (await text("#status")).startsWith("接続済み"), "connected");
+  assert.equal(await exec("return document.querySelectorAll('#layout .key').length"), 62);
+  assert.equal(await exec("return document.querySelector('[data-input=\"16\"]').textContent"), "↑"); // row 1, col 2
+  await shot("2-connected");
+
+  // select a key, assign button 16 -> unsaved
+  await click('[data-input="0"]');
+  await click('[data-fk="p31"]');
+  assert.equal(await text("#status"), "未保存の変更あり");
+  assert.equal(await exec("return document.querySelector('[data-input=\"0\"]').textContent"), "B16");
+  assert.equal(await exec("return document.getElementById('activate').disabled"), true);
+  // rename (Japanese) and save
+  await wd("POST", `${S}/element/${await q("#name")}/clear`, {});
+  await wd("POST", `${S}/element/${await q("#name")}/value`, { text: "格闘ゲーム" });
+  await shot("3-dirty");
+  await click("#save");
+  await wait(async () => (await text("#status")).includes("保存済み"), "saved");
+  assert.match(await text("#save-state"), /保存しました/);
+  assert.equal(await exec("return new TextDecoder().decode(__mock.blob.subarray(4,4+15)).replace(/\\0+$/,'')"), "格闘ゲーム");
+  assert.equal(await exec("return __mock.blob[4+24+0]"), 0x1f);
+  await shot("4-saved");
+
+  // switch active profile 2
+  await click('[data-fk="t1"]');
+  await click("#activate");
+  await wait(async () => (await exec("return __mock.blob[0]")) === 1, "active");
+
+  // stale: another tab saves, we then save -> rejected, state stays unsaved
+  await exec("__mock.bumpRevision()");
+  await click('[data-input="1"]');
+  await click('[data-fk="p1"]');
+  await click("#save");
+  await wait(async () => (await text("#message")).includes("他で更新"), "stale message");
+  assert.equal(await text("#status"), "未保存の変更あり");
+  await shot("5-stale");
+  await click("#reload");  // confirm dialog
+  await wd("POST", `${S}/alert/accept`, {});
+  await wait(async () => (await text("#status")).startsWith("接続済み・保存済み"), "reloaded");
+
+  // disconnect
+  await exec("__mock.disconnect()");
+  await wait(async () => (await text("#status")) === "切断されました", "lost");
+  assert.equal(await exec("return document.getElementById('save').disabled"), true);
+  await shot("6-lost");
+  // keyboard navigation between keys
+  await click("#connect");
+  await wait(async () => (await text("#status")).startsWith("接続済み"), "reconnected");
+  await exec("document.querySelector('[data-input=\"0\"]').focus()");
+  await wd("POST", `${S}/actions`, { actions: [{ type: "key", id: "k", actions: [{ type: "keyDown", value: "" }, { type: "keyUp", value: "" }] }] });
+  assert.equal(await exec("return document.activeElement.dataset.input"), "1");
+  console.log("browser smoke test passed");
+} catch (e) {
+  console.error("browser smoke test FAILED:", e);
+  process.exitCode = 1;
+} finally { await cleanup(); }

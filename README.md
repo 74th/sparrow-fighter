@@ -24,7 +24,9 @@ cmake --build build/gamepad --target sparrows_v3_gamepad
 
 カスタムファームウェアや設定を復元する必要がある場合は、書き込み前に左基板のフラッシュを保存できます。
 
-## 固定割り当て
+## 初期割り当て（既定プロファイル）
+
+ブラウザ設定ツールで変更しない限り、次の割り当てで動作します。変更方法は下の「ブラウザでキー割り当てを設定する」を参照してください。
 
 行・列は QMK rev3 のレイアウトと同じ 0 始まりです。上から行 0–4、左端から列 0–13 です。右側は列 7–13。該当位置にスイッチを実装してください。[QMK rev3 のレイアウト](https://github.com/74th/qmk_firmware_sparrow_keyboard/blob/sparrow/keyboards/sparrow62/rev3/keyboard.json)
 
@@ -45,6 +47,51 @@ USB を抜いてから、Wii ヌンチャクを Adafruit Wii Nunchuck Breakout A
 
 ヌンチャクを外した状態からでも起動できます。未接続・通信失敗時には左スティックが中心、C/Z が解放の状態になり、基板のキー入力は引き続き使えます。
 
+## ブラウザでキー割り当てを設定する
+
+Chrome または Edge で設定ページ（`web/index.html`。GitHub Pages では `/sparrow-fighter/`）を開き、「デバイスに接続」から `SparrowS v3 Gamepad` を選びます（サーバー・外部ライブラリ不要。HTTPS か localhost で開いてください）。ローカルで試すには `python3 -m http.server -d web 8000` を実行し、`http://localhost:8000/` を開きます。
+
+- プロファイルは 4 つ。名前（UTF-8 で 23 バイトまで）、62 個の物理スイッチとヌンチャク C/Z の割り当て（なし／十字キー 4 方向／ボタン 1–16）を持ちます。スティックは固定です。
+- 「このプロファイルを使う」で有効なプロファイルを切り替えます（即時に保存）。「デバイスに保存」で名前・割り当てを保存し、読み戻して一致を確認します。状態は 未接続／接続済み・保存済み／未保存の変更あり／切断されました で表示されます。
+- 割り当てはデバイスのフラッシュ末尾 8 KiB（2 セクター）に保存されます。保存は追記式のログで、電源断や書き込み中のリセットが起きても、直前の完全な設定か新しい完全な設定のどちらかで起動します。保存データが壊れていれば初期設定で起動します（スイッチ操作は常に使えます）。
+- 別のタブ／PC で保存された後の古い画面からの保存は、リビジョン不一致で拒否されます。「デバイスから再読み込み」で最新を読み込んでください。
+- 保存時、フラッシュ消去（約 50 ms、8 回に 1 回）と書き込み（約 1–2 ms）の間はファームウェアが停止し、その間の入力が遅れます。ゲーム中には保存しないでください。
+- ゲームパッド用 UF2 を書き込んでも、フラッシュ末尾の設定は消えません（UF2 は先頭からイメージ分のみ書き込みます）。末尾を含めて消すには `picotool erase` などを使います。リンカースクリプトはフラッシュ容量から末尾 8 KiB を除いてあり、イメージが重なるとビルドに失敗します。
+
+プロトコル（USB HID の独立したベンダー定義インターフェース、使用ページ `0xFF5F`、64 バイトのリクエスト／レスポンス、バージョン 1）は `firmware/config_proto.h` と `openspec/changes/add-webhid-configurator/design.md` にあります。ゲームパッドのコレクションは変更していません。
+
+### Linux で権限エラーになる場合
+
+まず何も設定せずに試してください。接続時に `Failed to open the device` と出る場合だけ、`/dev/hidraw*` の権限が原因です。この機器だけに権限を与える udev ルールを追加します（全 hidraw を開放する `chmod 666` は避けてください）。
+
+```sh
+sudo tee /etc/udev/rules.d/70-sparrow-fighter.rules <<'EOF'
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4011", TAG+="uaccess"
+EOF
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=hidraw
+```
+
+その後 USB を抜き差ししてください。`uaccess` はログイン中のユーザーにだけアクセスを与えます。
+
+## テスト
+
+```sh
+mkdir -p build
+FW="-std=c11 -Wall -Wextra -Werror -pedantic -Ifirmware"
+cc $FW firmware/config.c firmware/gamepad_logic.c tests/gamepad_test.c -o build/gamepad_test && build/gamepad_test
+cc $FW -fsanitize=address,undefined firmware/config.c firmware/config_store.c firmware/config_proto.c \
+    firmware/gamepad_logic.c tests/config_test.c -o build/config_test && build/config_test   # 保存・電源断・プロトコル
+cc -std=gnu11 -Wall -Wextra -Ifirmware -I"$PICO_SDK_PATH/lib/tinyusb/src" -DCFG_TUSB_MCU=OPT_MCU_RP2040 \
+    firmware/usb_descriptors.c firmware/config.c firmware/gamepad_logic.c tests/usb_report_test.c \
+    -o build/usb_report_test && build/usb_report_test
+cc $FW firmware/config.c firmware/config_store.c firmware/config_proto.c tests/proto_bridge.c -o build/proto_bridge
+npm run test:web          # 実ファームウェアのプロトコル処理を使う JS クライアントの試験
+node tests/web/browser_smoke.mjs [スクリーンショット保存先]   # Firefox ヘッドレス＋モック WebHID（geckodriver がなければスキップ）
+```
+
+`web/layout.js` と `firmware/layout_mask.h` は `python3 tools/gen_layout.py <QMK の keyboards/sparrow62/rev3/keyboard.json>` で生成しています。実機の WebHID 接続（Chrome/Edge）と電源断の実機試験は未実施です。
+
 ## 周期と実機確認
 
 USB エンドポイントの間隔は 1 ms ですが、実際の入力遅延は 1 ms とは限りません。左マトリックスは QMK と同じ列ごと 100 µs の安定待ちを行い、全7列だけでも最低 700 µs です。待機中は USB を処理します。右基板は読み取り完了から 1 ms 以上間隔をあけ、100 kHz の5バイト転送時間や他の I²C 処理が加わります。失敗時は 10 ms 間隔で再試行します。ヌンチャク要求の開始間隔は最低 5 ms です。I²C は共有され、各転送は最大 2 ms のタイムアウト付きですが同期実行されます。したがって 250 µs スキャンや 1 ms 台の入力遅延は保証されず、実機計測は未実施です。
@@ -54,7 +101,7 @@ USB エンドポイントの間隔は 1 ms ですが、実際の入力遅延は 
 3. ヌンチャクを追加した場合は両軸と C/Z の全状態を確認します。ヌンチャクを外して起動し、基板のスイッチが使えることと、スティックが中心・C/Z が解放であることを確認します。配線変更は USB を抜いて行います。
 4. 必要ならロジックアナライザーや USB キャプチャーでスキャン間隔・応答時間を測定します。
 
-ホスト側テストは `cc -std=c11 -Wall -Wextra -Werror -pedantic -Ifirmware firmware/gamepad_logic.c tests/gamepad_test.c -o build/gamepad_test && build/gamepad_test` で実行できます。
+ホスト側テストは下の「テスト」を参照してください。
 
 ## 開発用のヌンチャク診断（USB CDC）
 

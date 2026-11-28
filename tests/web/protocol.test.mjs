@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as P from "../../web/protocol.js";
+import { LAYOUT_KEYS } from "../../web/layout.js";
+import { startBridge } from "./bridge.mjs";
+
+const image = () => join(mkdtempSync(join(tmpdir(), "sf-")), "flash.bin");
+const withDevice = async (path, fn, opts, devOpts) => {
+  const hid = startBridge(path, opts);
+  const dev = new P.ConfigDevice(hid, devOpts);
+  try { return await fn(dev, hid); } finally { dev.close(); hid.stop(); }
+};
+
+test("crc32 check value", () => {
+  assert.equal(P.crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+});
+
+test("name encoding truncates on character boundaries", () => {
+  assert.equal(P.encodeName("日本語日本語日本語").length, 21);
+  assert.equal(P.clampName("日本語日本語日本語"), "日本語日本語日本語".slice(0, 7));
+  assert.equal(P.encodeName("a\nb").length, 2);
+  assert.equal(P.clampName("x".repeat(40)).length, 23);
+});
+
+test("layout covers 62 physical keys matching the firmware mask", () => {
+  assert.equal(LAYOUT_KEYS.length, 62);
+  const header = readFileSync("firmware/layout_mask.h", "utf8");
+  const masks = header.match(/\{ ([^}]+) \}/)[1].split(",").map((s) => parseInt(s, 16));
+  const calc = [0, 0, 0, 0, 0];
+  for (const k of LAYOUT_KEYS) calc[k.row] |= 1 << k.col;
+  assert.deepEqual(calc, masks);
+});
+
+test("default blob equals firmware defaults; hello/load", async () => {
+  await withDevice(null, async (dev) => {
+    const { info, config } = await dev.load();
+    assert.equal(info.revision, 0);
+    assert.equal(info.storage, P.STORAGE.EMPTY);
+    assert.equal(config.active, 0);
+    const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
+    config.profiles.forEach((p, i) => {
+      assert.equal(p.name, names[i]);
+      assert.deepEqual(p.actions, P.defaultProfile("x").actions);
+    });
+  });
+});
+
+test("save, reboot persistence, read-back and stale guard", async () => {
+  const path = image();
+  const edited = await withDevice(path, async (dev) => {
+    const { info, config } = await dev.load();
+    config.profiles[1].name = "格闘ゲーム";
+    config.profiles[1].actions[0] = P.buttonAction(16);
+    config.profiles[1].actions[1] = P.ACT.NONE;
+    config.active = 1;
+    const rev = await dev.save(config, info.revision);
+    assert.equal(rev, 1);
+    // a second tab with the old revision cannot overwrite
+    config.profiles[0].name = "stale";
+    await assert.rejects(dev.save(config, 0), (e) => e.stale);
+    assert.equal((await dev.hello()).revision, 1);
+    assert.equal((await dev.setActive(2, 1)), 2);
+    await assert.rejects(dev.setActive(3, 1), (e) => e.stale);
+    return config;
+  });
+  await withDevice(path, async (dev) => { // "reboot"
+    const { info, config } = await dev.load();
+    assert.equal(info.storage, P.STORAGE.LOADED);
+    assert.equal(info.revision, 2);
+    assert.equal(config.active, 2);
+    assert.equal(config.profiles[1].name, "格闘ゲーム");
+    assert.equal(config.profiles[1].actions[0], P.buttonAction(16));
+    assert.equal(config.profiles[1].actions[1], P.ACT.NONE);
+    assert.equal(config.profiles[0].name, "Default");
+    assert.ok(edited);
+  });
+});
+
+test("firmware rejects invalid data the client would not send", async () => {
+  await withDevice(null, async (dev) => {
+    const bad = (await dev.load()).config;
+    assert.throws(() => P.encodeConfig({ ...bad, profiles: bad.profiles.slice(1) }));
+    const blank = structuredClone(bad); blank.profiles[0].name = "";
+    assert.throws(() => P.encodeConfig(blank), RangeError);
+    const weird = structuredClone(bad); weird.profiles[0].actions[5] = 0x40;
+    assert.throws(() => P.encodeConfig(weird), RangeError);
+    // raw request: out-of-range read and unknown command
+    await assert.rejects(dev.request(P.CMD.READ, [0xff, 0xff, 48]), (e) => e.status === P.STATUS.BAD_ARG);
+    await assert.rejects(dev.request(99), (e) => e.status === P.STATUS.BAD_CMD);
+    // a cell with no physical key (row 4, col 0) is rejected by the device
+    const nokey = structuredClone(bad); nokey.profiles[0].actions[4 * 14] = P.ACT.UP;
+    await assert.rejects(dev.save(nokey, 0), (e) => e.status === P.STATUS.INVALID);
+    assert.equal((await dev.hello()).revision, 0);
+  });
+});
+
+test("timeout then recovery; requests are serialized; disconnect rejects", async () => {
+  await withDevice(null, async (dev, hid) => {
+    hid.drop = 1;
+    await assert.rejects(dev.hello(), (e) => e.kind === "timeout");
+    assert.equal((await dev.hello()).version, 1);
+    const all = await Promise.all([dev.hello(), dev.hello(), dev.hello()]);
+    assert.equal(all.length, 3);
+  }, {}, { timeoutMs: 200 });
+  await withDevice(null, async (dev) => {
+    const p = dev.hello();
+    dev.close();
+    await assert.rejects(p);
+    await assert.rejects(dev.hello(), (e) => e.kind === "closed");
+  }, { delayMs: 50 });
+});

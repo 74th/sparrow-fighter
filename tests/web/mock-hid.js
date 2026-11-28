@@ -1,0 +1,65 @@
+// Test-only WebHID mock with a tiny in-page implementation of protocol v1.
+(() => {
+  const BLOB = 388, NAME = 24, INPUTS = 72;
+  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+  const blob = new Uint8Array(BLOB);
+  const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
+  names.forEach((n, i) => {
+    const o = 4 + i * (NAME + INPUTS);
+    blob.set(new TextEncoder().encode(n), o);
+    const a = (r, c, v) => { blob[o + NAME + r * 14 + c] = v; };
+    a(1, 2, 1); a(2, 1, 3); a(2, 2, 2); a(2, 3, 4);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) a(r, c + 8, 0x10 + r * 6 + c);
+    blob[o + NAME + 70] = 0x1c; blob[o + NAME + 71] = 0x1d;
+  });
+  let revision = 0, staged = null, rev2 = 0;
+  const state = { device: null, failNextCommit: false, sent: 0 };
+  const listeners = {};
+  const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+  const w32 = (b, o, v) => { for (let i = 0; i < 4; i++) b[o + i] = (v >>> 8 * i) & 255; };
+  function handle(q) {
+    const r = new Uint8Array(64); r[0] = q[0]; r[1] = q[1];
+    switch (q[0]) {
+      case 1: r.set([1, 4, 24, 5, 14, blob[0], revision ? 0 : 1, BLOB & 255, BLOB >> 8], 3); w32(r, 12, revision); r[16] = 48; break;
+      case 2: { const off = q[2] | q[3] << 8, len = q[4]; r[3] = q[2]; r[4] = q[3]; r[5] = len; r.set(blob.subarray(off, off + len), 6); break; }
+      case 3: if (u32(q, 2) !== revision) r[2] = 4; else staged = new Uint8Array(0); break;
+      case 4: { const off = q[2] | q[3] << 8, len = q[4]; if (!staged) r[2] = 3; else if (off !== staged.length) r[2] = 2; else staged = Uint8Array.from([...staged, ...q.subarray(5, 5 + len)]); break; }
+      case 5:
+        if (u32(q, 2) !== revision) r[2] = 4;
+        else if (state.failNextCommit) { state.failNextCommit = false; r[2] = 6; }
+        else if (!staged || staged.length !== BLOB || crc(staged) !== u32(q, 8)) r[2] = 2;
+        else { blob.set(staged); revision++; w32(r, 3, revision); }
+        break;
+      case 6: if (u32(q, 2) !== revision) r[2] = 4; else if (q[6] > 3) r[2] = 2; else { blob[0] = q[6]; revision++; w32(r, 3, revision); } break;
+      default: r[2] = 1;
+    }
+    return r;
+  }
+  const device = {
+    vendorId: 0xcafe, productId: 0x4011, opened: false,
+    collections: [{ usagePage: 0xff5f, usage: 1 }],
+    async open() { this.opened = true; },
+    async close() { this.opened = false; },
+    addEventListener(t, f) { (listeners[t] ||= new Set()).add(f); },
+    removeEventListener(t, f) { listeners[t]?.delete(f); },
+    async sendReport(id, data) {
+      state.sent++;
+      const res = handle(new Uint8Array(data));
+      setTimeout(() => listeners.inputreport?.forEach((f) => f({ data: new DataView(res.buffer) })), 5);
+    },
+  };
+  const hidTarget = new EventTarget();
+  Object.defineProperty(navigator, "hid", {
+    configurable: true,
+    value: {
+      requestDevice: async () => [device],
+      getDevices: async () => [],
+      addEventListener: (t, f) => hidTarget.addEventListener(t, f),
+    },
+  });
+  window.__mock = {
+    state, blob, device,
+    disconnect() { hidTarget.dispatchEvent(Object.assign(new Event("disconnect"), { device })); },
+    bumpRevision() { revision++; }, // simulates another tab saving
+  };
+})();

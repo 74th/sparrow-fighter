@@ -1,4 +1,5 @@
 #include "tusb.h"
+#include "config_proto.h"
 #include "usb_descriptors.h"
 #include <string.h>
 
@@ -54,15 +55,47 @@ static uint8_t const report[] = {
     HID_REPORT_SIZE(1),
     HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
     HID_COLLECTION_END};
+/* Vendor-defined configuration collection: 64-byte input and output reports
+ * without report IDs. Protocol in config_proto.h. */
+static uint8_t const config_report[] = {
+    HID_USAGE_PAGE_N(PROTO_USAGE_PAGE, 2),
+    HID_USAGE(PROTO_USAGE),
+    HID_COLLECTION(HID_COLLECTION_APPLICATION),
+    HID_USAGE(0x02),
+    HID_LOGICAL_MIN(0),
+    HID_LOGICAL_MAX_N(255, 2),
+    HID_REPORT_SIZE(8),
+    HID_REPORT_COUNT(PROTO_PACKET),
+    HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+    HID_USAGE(0x03),
+    HID_LOGICAL_MIN(0),
+    HID_LOGICAL_MAX_N(255, 2),
+    HID_REPORT_SIZE(8),
+    HID_REPORT_COUNT(PROTO_PACKET),
+    HID_OUTPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
+    HID_COLLECTION_END};
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
-  (void)instance;
-  return report;
+  return instance == 1 ? config_report : report;
+}
+
+static uint8_t config_rx[PROTO_PACKET];
+static volatile bool config_rx_ready;
+bool config_request_take(uint8_t out[64]) {
+  if (!config_rx_ready)
+    return false;
+  memcpy(out, config_rx, PROTO_PACKET);
+  config_rx_ready = false;
+  return true;
 }
 static uint8_t const config[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 1, 0, TUD_CONFIG_DESC_LEN + TUD_HID_DESC_LEN, 0,
-                          100),
+    TUD_CONFIG_DESCRIPTOR(1, 2, 0,
+                          TUD_CONFIG_DESC_LEN + TUD_HID_DESC_LEN +
+                              TUD_HID_INOUT_DESC_LEN,
+                          0, 100),
     TUD_HID_DESCRIPTOR(0, 0, HID_ITF_PROTOCOL_NONE, sizeof report, 0x81, 16,
-                       1)};
+                       1),
+    TUD_HID_INOUT_DESCRIPTOR(1, 0, HID_ITF_PROTOCOL_NONE, sizeof config_report,
+                             0x02, 0x82, PROTO_PACKET, 4)};
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
   (void)index;
   return config;
@@ -99,9 +132,11 @@ uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
                            hid_report_type_t type, uint8_t const *buffer,
                            uint16_t size) {
-  (void)instance;
-  (void)report_id;
-  (void)type;
-  (void)buffer;
-  (void)size;
+  /* Data from the OUT endpoint arrives as INVALID, SET_REPORT as OUTPUT. */
+  if (instance != 1 || report_id != 0 ||
+      (type != HID_REPORT_TYPE_INVALID && type != HID_REPORT_TYPE_OUTPUT) ||
+      size != PROTO_PACKET)
+    return;
+  memcpy(config_rx, buffer, PROTO_PACKET);
+  config_rx_ready = true;
 }

@@ -1,5 +1,8 @@
+#include "config_proto.h"
 #include "gamepad_logic.h"
+#include "hardware/flash.h"
 #include "hardware/i2c.h"
+#include "pico/flash.h"
 #include "nunchuk.h"
 #include "pico/stdlib.h"
 #include "tusb.h"
@@ -7,6 +10,49 @@
 
 _Static_assert(sizeof(gamepad_report_t) == 11,
                "HID report layout must match descriptor");
+
+/* The last two sectors of flash hold the configuration; the linker script is
+ * shortened by the same amount (see CMakeLists.txt). */
+#define STORE_REGION_SIZE (STORE_SECTORS * STORE_SECTOR_SIZE)
+#define STORE_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - STORE_REGION_SIZE)
+_Static_assert(STORE_FLASH_OFFSET % FLASH_SECTOR_SIZE == 0 &&
+                   STORE_RECORD_SIZE % FLASH_PAGE_SIZE == 0,
+               "store geometry must match flash geometry");
+extern char __flash_binary_end;
+
+typedef struct {
+  uint32_t offset;
+  const uint8_t *data;
+  size_t length;
+} flash_job_t;
+
+static bool store_region_free(void) {
+  return (uintptr_t)&__flash_binary_end <= XIP_BASE + STORE_FLASH_OFFSET;
+}
+/* Runs with interrupts disabled and XIP suspended inside the SDK routines. */
+static void erase_job(void *param) {
+  const flash_job_t *job = param;
+  flash_range_erase(job->offset, FLASH_SECTOR_SIZE);
+}
+static void program_job(void *param) {
+  const flash_job_t *job = param;
+  flash_range_program(job->offset, job->data, job->length);
+}
+static bool store_erase(void *ctx, uint32_t offset) {
+  (void)ctx;
+  flash_job_t job = {STORE_FLASH_OFFSET + offset, NULL, 0};
+  return store_region_free() && offset % STORE_SECTOR_SIZE == 0 &&
+         offset < STORE_REGION_SIZE &&
+         flash_safe_execute(erase_job, &job, 1000) == PICO_OK;
+}
+static bool store_program(void *ctx, uint32_t offset, const uint8_t *data,
+                          size_t length) {
+  (void)ctx;
+  flash_job_t job = {STORE_FLASH_OFFSET + offset, data, length};
+  return store_region_free() && offset % FLASH_PAGE_SIZE == 0 &&
+         length % FLASH_PAGE_SIZE == 0 && offset + length <= STORE_REGION_SIZE &&
+         flash_safe_execute(program_job, &job, 1000) == PICO_OK;
+}
 
 static const uint columns[7] = {2, 3, 4, 5, 6, 8, 9};
 static const uint rows[5] = {11, 12, 13, 14, 15};
@@ -99,6 +145,12 @@ int main(void) {
     gpio_pull_down(rows[i]);
   }
   tusb_init();
+  const store_ops_t store_ops = {(const uint8_t *)(XIP_BASE + STORE_FLASH_OFFSET),
+                                 store_erase, store_program, NULL};
+  static proto_t proto;
+  proto_init(&proto, &store_ops);
+  uint8_t request[PROTO_PACKET], response[PROTO_PACKET];
+  bool response_pending = false;
   nunchuk_t nunchuk = {.due_us = time_us_64() + NUNCHUK_INIT_WAIT_US};
   const nunchuk_bus_t bus = {time_us_64, bus_write, bus_read,
                              PICO_ERROR_TIMEOUT};
@@ -107,6 +159,15 @@ int main(void) {
   uint64_t next_right = 0, next_report = 0;
   while (true) {
     tud_task();
+    /* Configuration requests are handled here, never in a USB callback, as a
+     * save blocks for the duration of a flash erase/program. */
+    if (response_pending) {
+      if (tud_hid_n_ready(1) && tud_hid_n_report(1, 0, response, sizeof response))
+        response_pending = false;
+    } else if (config_request_take(request)) {
+      proto_handle(&proto, request, response);
+      response_pending = true;
+    }
     uint64_t now = time_us_64();
     scan_left_step(left, now);
     if (now >= next_right) {
@@ -127,7 +188,8 @@ int main(void) {
     now = time_us_64();
     if (now >= next_report && tud_hid_ready()) {
       gamepad_report =
-          gamepad_map(debounce.stable, nunchuk.valid, nunchuk.x, nunchuk.y,
+          gamepad_map(&proto.live.profile[proto.live.active], debounce.stable,
+                      nunchuk.valid, nunchuk.x, nunchuk.y,
                       nunchuk.c, nunchuk.z);
       tud_hid_report(0, &gamepad_report, sizeof gamepad_report);
       next_report = now + 1000;

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparrow Fighter 設定</title>
+<meta name="description" content="SparrowS v3 ゲームパッドのキー割り当てとプロファイルをブラウザから設定します。">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <h1>Sparrow Fighter <span>設定</span></h1>
+    <div class="conn">
+      <span id="status" class="badge" data-state="disconnected" role="status" aria-live="polite">未接続</span>
+      <button id="save" type="button" class="primary" disabled hidden>デバイスに保存</button>
+      <button id="discard" type="button" disabled hidden>変更を破棄</button>
+      <button id="connect" type="button" class="primary">デバイスに接続</button>
+      <button id="disconnect" type="button" hidden>切断</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="unsupported" class="notice error" hidden>
+    このブラウザは WebHID に対応していません。<strong>Chrome または Edge</strong>（HTTPS または localhost で開いたもの）をお使いください。
+  </div>
+  <div id="message" class="notice" role="alert" hidden></div>
+
+  <section id="intro" class="card">
+    <h2>はじめに</h2>
+    <p>SparrowS v3 を Sparrow Fighter ファームウェアで USB 接続し、「デバイスに接続」を押して表示される一覧から <strong>SparrowS v3 Gamepad</strong> を選んでください。設定はこのページからデバイスのフラッシュに保存され、PC を変えても有効です。</p>
+  </section>
+
+  <div id="editor" hidden>
+    <section class="card" aria-labelledby="h-profiles">
+      <h2 id="h-profiles">プロファイル</h2>
+      <div id="profiles" class="profiles" role="group" aria-label="編集するプロファイル"></div>
+      <div class="row">
+        <label class="field">名前
+          <input id="name" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <span id="name-count" class="hint"></span>
+      </div>
+      <div class="row actions">
+        <button id="activate" type="button">このプロファイルを使う</button>
+        <button id="reset-profile" type="button">初期配置に戻す</button>
+        <label class="field inline">コピー元
+          <select id="copy-from"></select>
+        </label>
+        <button id="copy" type="button">コピー</button>
+      </div>
+      <p class="hint">「使う」で有効にしたプロファイルが、ゲームパッドとして動作します（即時にデバイスへ保存されます）。未保存の変更があるときは切り替えられません。</p>
+    </section>
+
+    <section class="card" aria-labelledby="h-layout">
+      <h2 id="h-layout">キー割り当て</h2>
+      <p class="hint">スイッチを選び、下の一覧から機能を選びます。矢印キーでスイッチ間を移動できます。</p>
+      <div class="layout-scroll">
+        <div id="layout" class="layout" role="group" aria-label="SparrowS v3 の物理レイアウト"></div>
+      </div>
+      <div class="nunchuk" role="group" aria-label="ヌンチャクのボタン">
+        <span class="nlabel">ヌンチャク（未接続なら無効）</span>
+        <button id="key-c" type="button" class="key round"></button>
+        <button id="key-z" type="button" class="key round"></button>
+        <span class="hint">スティックは固定です。</span>
+      </div>
+      <div id="picker" class="picker" role="group" aria-labelledby="picker-title">
+        <h3 id="picker-title">選択中: 未選択</h3>
+        <div id="palette" class="palette"></div>
+      </div>
+    </section>
+
+    <section class="card savebar" aria-label="保存">
+      <div id="save-state" class="save-state">保存済み</div>
+      <div class="row actions">
+        <button id="reload" type="button">デバイスから再読み込み</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="card help">
+    <h2>使い方・補足</h2>
+    <ul>
+      <li>保存すると、書き込み後にデバイスから読み戻して一致を確認します。保存中は数十ミリ秒、入力が止まることがあります。</li>
+      <li>複数のタブや PC から同時に開いている場合、他で保存された後の保存は拒否されます。「デバイスから再読み込み」で最新を読み込んでください。</li>
+      <li>初期設定は従来の固定配置（十字キーと 12 ボタン、ヌンチャク C/Z = ボタン 13/14）です。</li>
+      <li>Linux で接続時に「Failed to open the device」となる場合は、<a href="https://github.com/74th/sparrow-fighter#linux-で権限エラーになる場合">README の Linux の項</a>を参照してください。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
