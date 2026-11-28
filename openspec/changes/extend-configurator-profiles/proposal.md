@@ -6,8 +6,8 @@ Hardware testing of the WebHID configurator showed it works, and surfaced four w
 
 ## What Changes
 
-- Each input maps to a **set** of outputs (D-pad directions, buttons 1–16, profile next/previous) instead of a single action.
-- Two new outputs, *next profile* and *previous profile*, switch the running profile on a key press. The switch is volatile; the saved active profile is still the boot profile.
+- Each input maps to a **set** of outputs (D-pad directions, buttons 1–16) instead of a single action.
+- Two fixed **profile-switch keys** (next / previous), shared by all profiles and producing no gamepad output, switch the running profile on a key press. The switch is volatile; the saved active profile is still the boot profile.
 - Each profile stores an RGB colour shown on the board's WS2812 LED (GP10 in QMK rev3); it follows the running profile.
 - The browser draws the real layout (key widths, column stagger, rotated thumb keys) from the QMK VIA definition, and polls the running profile.
 - Protocol v2, configuration blob 976 bytes, flash records 1 KiB. Existing v1 records are read and migrated on the next save.

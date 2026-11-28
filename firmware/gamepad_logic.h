@@ -14,13 +14,13 @@ typedef struct {
   uint32_t buttons;
 } __attribute__((packed)) gamepad_report_t;
 void debounce_update(debounce_t *d, const uint16_t raw[5], uint64_t now);
-/* Detects key presses mapped to next/previous profile (edge-triggered per
+/* Detects presses of the fixed next/previous profile keys (rising edge, per
  * input). Returns +1, -1 or 0 (net). Call with the debounced state. */
 typedef struct {
   uint16_t rows[5];
   bool c, z;
 } switch_state_t;
-int profile_switch_step(switch_state_t *state, const cfg_profile_t *profile,
+int profile_switch_step(switch_state_t *state, uint8_t next_key, uint8_t prev_key,
                         const uint16_t rows[5], bool nunchuk_valid, bool c,
                         bool z);
 gamepad_report_t gamepad_map(const cfg_profile_t *profile,

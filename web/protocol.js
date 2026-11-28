@@ -15,7 +15,7 @@ export const BLOB_SIZE = 4 + PROFILES * (NAME_LEN + 3 + INPUTS * 3);
 export const MAX_CHUNK = 48;
 
 // An input maps to a set of outputs: a 24-bit mask.
-export const ACT = { NONE: 0, UP: 1 << 0, DOWN: 1 << 1, LEFT: 1 << 2, RIGHT: 1 << 3, BUTTON_BASE: 4, BUTTON_COUNT: 16, NEXT: 1 << 20, PREV: 1 << 21, VALID: 0x3fffff };
+export const ACT = { NONE: 0, UP: 1 << 0, DOWN: 1 << 1, LEFT: 1 << 2, RIGHT: 1 << 3, BUTTON_BASE: 4, BUTTON_COUNT: 16, VALID: 0x0fffff };
 export const CMD = { HELLO: 1, READ: 2, BEGIN: 3, WRITE: 4, COMMIT: 5, SET_ACTIVE: 6 };
 export const STATUS = { OK: 0, BAD_CMD: 1, BAD_ARG: 2, BAD_STATE: 3, STALE: 4, INVALID: 5, FLASH: 6 };
 export const STORAGE = { LOADED: 0, EMPTY: 1, RECOVERED: 2 };
@@ -68,12 +68,18 @@ export function nameBytesUsed(name) { return encodeName(name).length; }
 
 // ---- blob ------------------------------------------------------------------
 
-/** config: { active, profiles: [{ name, color: [r,g,b], actions: number[INPUTS] }] } */
+/** config: { active, nextKey, prevKey (input index or null), profiles: [{ name, color: [r,g,b], actions: number[INPUTS] }] } */
 export function encodeConfig(config) {
   if (config.profiles.length !== PROFILES) throw new RangeError("profile count");
   if (!(config.active >= 0 && config.active < PROFILES)) throw new RangeError("active profile");
   const out = new Uint8Array(BLOB_SIZE);
   out[0] = config.active;
+  for (const [i, key] of [[1, config.nextKey], [2, config.prevKey]]) {
+    if (key === null) out[i] = 0xff;
+    else if (Number.isInteger(key) && key >= 0 && key < INPUTS) out[i] = key;
+    else throw new RangeError("switch key");
+  }
+  if (config.nextKey !== null && config.nextKey === config.prevKey) throw new RangeError("switch keys must differ");
   let p = 4;
   for (const prof of config.profiles) {
     const name = encodeName(prof.name);
@@ -84,8 +90,9 @@ export function encodeConfig(config) {
     out.set(prof.color, p);
     p += 3;
     if (prof.actions.length !== INPUTS) throw new RangeError("action count");
-    for (const a of prof.actions) {
+    for (const [n, a] of prof.actions.entries()) {
       if (!actionValid(a)) throw new RangeError("invalid action " + a);
+      if (a && (n === config.nextKey || n === config.prevKey)) throw new RangeError("切替キーには割り当てできません");
       out[p++] = a & 0xff; out[p++] = (a >> 8) & 0xff; out[p++] = (a >> 16) & 0xff;
     }
   }
@@ -112,7 +119,8 @@ export function decodeConfig(blob) {
     profiles.push({ name, color, actions });
   }
   if (blob[0] >= PROFILES) throw new ProtocolError("有効プロファイルが不正です");
-  return { active: blob[0], profiles };
+  const key = (v) => { if (v === 0xff) return null; if (v >= INPUTS) throw new ProtocolError("切替キーが不正です"); return v; };
+  return { active: blob[0], nextKey: key(blob[1]), prevKey: key(blob[2]), profiles };
 }
 
 export const DEFAULT_COLORS = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];

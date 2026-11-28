@@ -21,6 +21,7 @@ bool cfg_cell_exists(unsigned row, unsigned col) {
 
 void cfg_default(cfg_t *cfg) {
   memset(cfg, 0, sizeof *cfg);
+  cfg->next_key = cfg->prev_key = KEY_NONE;
   static const char *const names[CFG_PROFILES] = {"Default", "Profile 2",
                                                   "Profile 3", "Profile 4"};
   static const uint8_t colors[CFG_PROFILES][3] = {
@@ -94,15 +95,26 @@ bool cfg_name_valid(const char name[CFG_NAME_LEN]) {
 bool cfg_validate(const cfg_t *cfg) {
   if (cfg->active >= CFG_PROFILES)
     return false;
-  for (unsigned i = 0; i < sizeof cfg->reserved; ++i)
-    if (cfg->reserved[i])
+  if (cfg->reserved)
+    return false;
+  for (unsigned k = 0; k < 2; ++k) {
+    uint8_t key = k ? cfg->prev_key : cfg->next_key;
+    if (key != KEY_NONE &&
+        (key >= CFG_INPUTS ||
+         (key < CFG_MATRIX_CELLS &&
+          !cfg_cell_exists(key / CFG_MATRIX_COLS, key % CFG_MATRIX_COLS))))
       return false;
+  }
+  if (cfg->next_key != KEY_NONE && cfg->next_key == cfg->prev_key)
+    return false;
   for (unsigned p = 0; p < CFG_PROFILES; ++p) {
     const cfg_profile_t *f = &cfg->profile[p];
     if (!cfg_name_valid(f->name))
       return false;
     for (unsigned i = 0; i < CFG_INPUTS; ++i) {
       uint32_t m = cfg_action(f, i);
+      if (m && (i == cfg->next_key || i == cfg->prev_key))
+        return false; /* switch keys carry no per-profile output */
       if (!cfg_action_valid(m))
         return false;
       if (i < CFG_MATRIX_CELLS && m &&

@@ -219,8 +219,8 @@ int main(void) {
     debounce_update(&debounce, raw, time_us_64());
     nunchuk_step(&nunchuk, &bus, 5000);
     /* Board-side profile switch: RAM only, the saved profile is the boot one. */
-    int step = profile_switch_step(&switch_state, &proto.live.profile[proto.running],
-                                   debounce.stable, nunchuk.valid, nunchuk.c,
+    int step = profile_switch_step(&switch_state, proto.live.next_key,
+                                   proto.live.prev_key, debounce.stable, nunchuk.valid, nunchuk.c,
                                    nunchuk.z);
     if (step)
       proto.running = (uint8_t)((proto.running + CFG_PROFILES + step) % CFG_PROFILES);

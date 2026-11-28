@@ -55,7 +55,19 @@ static void test_crc_and_defaults(void) {
   cfg_set_action(&bad.profile[0], 4 * 14 + 0, ACT_UP); /* no key at (4,0) */
   assert(!cfg_validate(&bad));
   bad = c; cfg_set_action(&bad.profile[2], 0, 1u << 22); assert(!cfg_validate(&bad)); /* reserved bit */
-  bad = c; cfg_set_action(&bad.profile[2], 0, ACT_UP | ACT_BUTTON(5) | ACT_PROFILE_NEXT); assert(cfg_validate(&bad));
+  bad = c; cfg_set_action(&bad.profile[2], 0, 1u << 20); assert(!cfg_validate(&bad));
+  bad = c; cfg_set_action(&bad.profile[2], 0, ACT_UP | ACT_BUTTON(5)); assert(cfg_validate(&bad));
+  assert(c.next_key == KEY_NONE && c.prev_key == KEY_NONE);
+  /* fixed switch keys: must exist, differ, and carry no per-profile output */
+  bad = c; bad.next_key = 4; bad.prev_key = 5; assert(cfg_validate(&bad));
+  bad.next_key = CFG_INPUT_NUNCHUK_C; assert(!cfg_validate(&bad)); /* C still has B13 */
+  for (unsigned i = 0; i < CFG_PROFILES; ++i) cfg_set_action(&bad.profile[i], CFG_INPUT_NUNCHUK_C, 0);
+  assert(cfg_validate(&bad));
+  bad = c; bad.next_key = 4 * 14; assert(!cfg_validate(&bad));        /* no key at (4,0) */
+  bad = c; bad.next_key = 72; assert(!cfg_validate(&bad));
+  bad = c; bad.next_key = bad.prev_key = 4; assert(!cfg_validate(&bad));
+  bad = c; bad.reserved = 1; assert(!cfg_validate(&bad));
+  bad = c; bad.prev_key = 2 * 14 + 2; assert(!cfg_validate(&bad));    /* has a D-pad action */
   bad = c; bad.active = 4; assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 'a', CFG_NAME_LEN); assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 0, CFG_NAME_LEN); assert(!cfg_validate(&bad));
@@ -170,7 +182,7 @@ static void test_migration(void) {
   assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_C) == ACT_BUTTON(12));
   assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_Z) == ACT_BUTTON(13));
   assert(l.profile[0].color[2] == 255 && l.profile[1].color[1] == 200); /* default colours */
-  assert(cfg_validate(&l));
+  assert(cfg_validate(&l) && l.next_key == KEY_NONE && l.prev_key == KEY_NONE);
   /* the next save is v2, newer, and does not disturb the v1 data's fallback */
   l.profile[1].color[0] = 77;
   assert(store_save(&ops, &l, &rev) && rev == 3);
@@ -250,7 +262,8 @@ static void test_proto(void) {
   { uint8_t d[1] = {0}; assert(write_chunk(&p, 0, d, 1) == ST_BAD_STATE); }
   /* save */
   cfg_t c = def; c.active = 1; set_name(c.profile[1].name, "Fighting");
-  cfg_set_action(&c.profile[1], 0, ACT_BUTTON(3) | ACT_BUTTON(4) | ACT_PROFILE_NEXT);
+  cfg_set_action(&c.profile[1], 0, ACT_BUTTON(3) | ACT_BUTTON(4));
+  c.next_key = 5; c.prev_key = 20;
   c.profile[2].color[0] = 9; c.profile[2].color[1] = 8; c.profile[2].color[2] = 7;
   assert(save_blob(&p, &c, 0, 0) == ST_OK && g32(r) == g32(r));
   assert(p.revision == 1 && !memcmp(&p.live, &c, sizeof c));

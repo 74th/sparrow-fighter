@@ -67,18 +67,27 @@ try {
   assert.match(await style(21, "width"), /\* 2 /);                 // row 1, col 7 is 2u wide
   await shot("2-connected");
 
-  // select a key, replace B1 on (0,8) by several outputs -> unsaved
+  // select a key, give it several outputs -> unsaved
   await click('[data-input="0"]');
   await click('[data-fk="p524288"]');            // button 16
   await click('[data-fk="p1"]');                 // + up
-  await click('[data-fk="p1048576"]');           // + next profile
   assert.equal(await text("#status"), "未保存の変更あり");
-  assert.equal(await keyText(0), "↑,B16,次P");
+  assert.equal(await keyText(0), "↑,B16");
   await click('[data-fk="p1"]');                 // toggle up off again
-  assert.equal(await keyText(0), "B16,次P");
+  assert.equal(await keyText(0), "B16");
+  // a fixed, profile-independent switch key: clears its outputs everywhere, blocks assignment
+  await click('[data-input="22"]');
+  await click('[data-fk="sw-next"]');
+  assert.equal(await keyText(22), "次P");
+  await click('[data-fk="t1"]');
+  assert.equal(await keyText(22), "次P");        // same in every profile
+  assert.equal(await exec("return document.querySelector('[data-fk=\"p524288\"]').disabled"), true);
+  await click('[data-fk="t0"]');
+  await click('[data-input="23"]');
+  await click('[data-fk="sw-prev"]');
+  assert.equal(await keyText(23), "前P");
   // LED colour and Japanese name
   await exec("const c = document.getElementById('color'); c.value = '#102030'; c.dispatchEvent(new Event('input', { bubbles: true }))");
-  assert.match(await text("#switch-warn"), /プロファイル 2・3・4/);
   await wd("POST", `${S}/element/${await q("#name")}/clear`, {});
   await wd("POST", `${S}/element/${await q("#name")}/value`, { text: "格闘ゲーム" });
   await shot("3-dirty");
@@ -87,7 +96,9 @@ try {
   assert.match(await text("#save-state"), /保存しました/);
   assert.equal(await exec("return new TextDecoder().decode(__mock.blob.subarray(4,4+15)).replace(/\\0+$/,'')"), "格闘ゲーム");
   assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+24, 4+27))"), [0x10, 0x20, 0x30]);
-  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+27, 4+30))"), [0x00, 0x00, 0x18]); // B16 + next
+  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+27, 4+30))"), [0x00, 0x00, 0x08]); // B16
+  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(0, 3))"), [0, 22, 23]);               // active, next, prev
+  assert.deepEqual(await exec("const o = 4 + 27 + 22 * 3; return Array.from(__mock.blob.subarray(o, o + 3))"), [0, 0, 0]);
   await shot("4-saved");
 
   // board-side switch is shown within a poll interval

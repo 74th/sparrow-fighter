@@ -64,27 +64,23 @@ int main(void) {
   p = gamepad_map(&mp, both, false, 128, 128, false, false);
   assert(p.buttons == 7 && p.hat == 0); /* left+right cancel */
 
-  /* Profile switching: edge-triggered, per input, Nunchuk included. */
-  cfg_profile_t sw = cfg.profile[0];
-  memset(sw.action, 0, sizeof sw.action);
-  cfg_set_action(&sw, 4, ACT_PROFILE_NEXT);
-  cfg_set_action(&sw, 5, ACT_PROFILE_PREV | ACT_BUTTON(0));
-  cfg_set_action(&sw, CFG_INPUT_NUNCHUK_Z, ACT_PROFILE_NEXT);
+  /* Fixed profile-switch keys: edge-triggered, per input, Nunchuk included. */
   switch_state_t st = {0};
+  const uint8_t NEXT = 4, PREV = 5;
   uint16_t k4[5] = {1u << 4, 0, 0, 0, 0}, k5[5] = {1u << 5, 0, 0, 0, 0};
-  assert(profile_switch_step(&st, &sw, none, false, false, false) == 0);
-  assert(profile_switch_step(&st, &sw, k4, false, false, false) == 1);
-  assert(profile_switch_step(&st, &sw, k4, false, false, false) == 0); /* held */
-  assert(profile_switch_step(&st, &sw, none, false, false, false) == 0);
-  assert(profile_switch_step(&st, &sw, k5, false, false, false) == -1);
-  p = gamepad_map(&sw, k5, false, 128, 128, false, false);
-  assert(p.buttons == 1); /* switch bit adds no output */
+  assert(profile_switch_step(&st, NEXT, PREV, none, false, false, false) == 0);
+  assert(profile_switch_step(&st, NEXT, PREV, k4, false, false, false) == 1);
+  assert(profile_switch_step(&st, NEXT, PREV, k4, false, false, false) == 0); /* held */
+  assert(profile_switch_step(&st, NEXT, PREV, none, false, false, false) == 0);
+  assert(profile_switch_step(&st, NEXT, PREV, k5, false, false, false) == -1);
   uint16_t k45[5] = {(1u << 4) | (1u << 5), 0, 0, 0, 0};
-  assert(profile_switch_step(&st, &sw, none, false, false, false) == 0);
-  assert(profile_switch_step(&st, &sw, k45, false, false, false) == 0); /* +1 -1 */
-  assert(profile_switch_step(&st, &sw, none, true, false, true) == 1);  /* Nunchuk Z */
-  assert(profile_switch_step(&st, &sw, none, true, false, true) == 0);
-  assert(profile_switch_step(&st, &sw, none, false, false, true) == 0); /* unplugged */
-  assert(profile_switch_step(&st, &sw, none, true, false, true) == 1);  /* re-plug counts as press */
+  assert(profile_switch_step(&st, NEXT, PREV, none, false, false, false) == 0);
+  assert(profile_switch_step(&st, NEXT, PREV, k45, false, false, false) == 0); /* +1 -1 */
+  uint16_t other[5] = {1u << 6, 0, 0, 0, 0};
+  assert(profile_switch_step(&st, NEXT, PREV, other, false, false, false) == 0);
+  assert(profile_switch_step(&st, KEY_NONE, KEY_NONE, k4, false, false, false) == 0); /* unset */
+  assert(profile_switch_step(&st, CFG_INPUT_NUNCHUK_Z, KEY_NONE, none, true, false, true) == 1);
+  assert(profile_switch_step(&st, CFG_INPUT_NUNCHUK_Z, KEY_NONE, none, true, false, true) == 0);
+  assert(profile_switch_step(&st, CFG_INPUT_NUNCHUK_Z, KEY_NONE, none, false, false, true) == 0); /* unplugged */
   puts("gamepad tests passed");
 }

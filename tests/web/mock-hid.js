@@ -4,6 +4,7 @@
   const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
   const blob = new Uint8Array(BLOB);
   const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
+  blob[1] = 255; blob[2] = 255; // no switch keys
   const colors = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
   names.forEach((n, i) => {
     const o = 4 + i * PSIZE;

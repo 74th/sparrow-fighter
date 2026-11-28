@@ -44,6 +44,7 @@ test("default blob equals firmware defaults; hello/load", async () => {
     assert.equal(info.revision, 0);
     assert.equal(info.storage, P.STORAGE.EMPTY);
     assert.equal(config.active, 0);
+    assert.equal(config.nextKey, null); assert.equal(config.prevKey, null);
     const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
     config.profiles.forEach((p, i) => {
       assert.equal(p.name, names[i]);
@@ -58,7 +59,8 @@ test("save, reboot persistence, read-back and stale guard", async () => {
   const edited = await withDevice(path, async (dev) => {
     const { info, config } = await dev.load();
     config.profiles[1].name = "格闘ゲーム";
-    config.profiles[1].actions[0] = P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP | P.ACT.NEXT;
+    config.profiles[1].actions[0] = P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP;
+    config.nextKey = 5; config.prevKey = P.INPUT_Z; config.profiles.forEach((pr) => { pr.actions[P.INPUT_Z] = 0; });
     config.profiles[1].actions[1] = P.ACT.NONE;
     config.profiles[1].color = [1, 2, 3];
     config.active = 1;
@@ -78,7 +80,8 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     assert.equal(info.revision, 2);
     assert.equal(config.active, 2);
     assert.equal(config.profiles[1].name, "格闘ゲーム");
-    assert.equal(config.profiles[1].actions[0], P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP | P.ACT.NEXT);
+    assert.equal(config.profiles[1].actions[0], P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP);
+    assert.equal(config.nextKey, 5); assert.equal(config.prevKey, P.INPUT_Z);
     assert.deepEqual(config.profiles[1].color, [1, 2, 3]);
     assert.equal(config.profiles[1].actions[1], P.ACT.NONE);
     assert.equal(config.profiles[0].name, "Default");
@@ -92,8 +95,14 @@ test("firmware rejects invalid data the client would not send", async () => {
     assert.throws(() => P.encodeConfig({ ...bad, profiles: bad.profiles.slice(1) }));
     const blank = structuredClone(bad); blank.profiles[0].name = "";
     assert.throws(() => P.encodeConfig(blank), RangeError);
-    const weird = structuredClone(bad); weird.profiles[0].actions[5] = 1 << 22;
+    const weird = structuredClone(bad); weird.profiles[0].actions[5] = 1 << 20;
     assert.throws(() => P.encodeConfig(weird), RangeError);
+    const sw = structuredClone(bad); sw.nextKey = 4; sw.prevKey = 4;
+    assert.throws(() => P.encodeConfig(sw), RangeError);              // same key twice
+    sw.prevKey = 22;                                                   // (1,8) carries button 7
+    assert.throws(() => P.encodeConfig(sw), RangeError);              // switch key must be unassigned
+    sw.nextKey = 72;
+    assert.throws(() => P.encodeConfig(sw), RangeError);
     // raw request: out-of-range read and unknown command
     await assert.rejects(dev.request(P.CMD.READ, [0xff, 0xff, 48]), (e) => e.status === P.STATUS.BAD_ARG);
     await assert.rejects(dev.request(99), (e) => e.status === P.STATUS.BAD_CMD);

@@ -70,3 +70,4 @@ input, select { background: var(--bg); border: 1px solid var(--line); border-rad
 .hint.warn { color: var(--warn); }
 .field input[type=color] { min-width: 3.5rem; padding: .1rem; height: 2.4rem; }
 .swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid var(--line); margin-right: .4rem; vertical-align: -.1rem; }
+.key[data-kind="switch"] { background: repeating-linear-gradient(45deg, var(--none), var(--none) 4px, var(--dpad) 4px, var(--dpad) 8px); }

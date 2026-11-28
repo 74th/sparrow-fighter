@@ -26,31 +26,27 @@ static void press(pressed_t *s, uint32_t action) {
   s->buttons |= (action >> ACT_BUTTON_BASE) & 0xffffu;
 }
 
-int profile_switch_step(switch_state_t *st, const cfg_profile_t *profile,
+static int key_delta(uint8_t input, uint8_t next, uint8_t prev) {
+  return (input == next) - (input == prev);
+}
+
+int profile_switch_step(switch_state_t *st, uint8_t next_key, uint8_t prev_key,
                         const uint16_t rows[5], bool valid, bool c, bool z) {
   int delta = 0;
   for (unsigned row = 0; row < CFG_MATRIX_ROWS; ++row) {
     uint16_t rising = (uint16_t)(rows[row] & ~st->rows[row]);
     for (unsigned col = 0; rising && col < CFG_MATRIX_COLS; ++col)
-      if (rising & (1u << col)) {
-        uint32_t a = cfg_action(profile, row * CFG_MATRIX_COLS + col);
-        delta += (a & ACT_PROFILE_NEXT) != 0;
-        delta -= (a & ACT_PROFILE_PREV) != 0;
-      }
+      if (rising & (1u << col))
+        delta += key_delta((uint8_t)(row * CFG_MATRIX_COLS + col), next_key,
+                           prev_key);
     st->rows[row] = rows[row];
   }
   c = c && valid;
   z = z && valid;
-  if (c && !st->c) {
-    uint32_t a = cfg_action(profile, CFG_INPUT_NUNCHUK_C);
-    delta += (a & ACT_PROFILE_NEXT) != 0;
-    delta -= (a & ACT_PROFILE_PREV) != 0;
-  }
-  if (z && !st->z) {
-    uint32_t a = cfg_action(profile, CFG_INPUT_NUNCHUK_Z);
-    delta += (a & ACT_PROFILE_NEXT) != 0;
-    delta -= (a & ACT_PROFILE_PREV) != 0;
-  }
+  if (c && !st->c)
+    delta += key_delta(CFG_INPUT_NUNCHUK_C, next_key, prev_key);
+  if (z && !st->z)
+    delta += key_delta(CFG_INPUT_NUNCHUK_Z, next_key, prev_key);
   st->c = c;
   st->z = z;
   return delta > 0 ? 1 : delta < 0 ? -1 : 0;

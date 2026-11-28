@@ -10,10 +10,10 @@ The firmware SHALL let one input produce any combination of D-pad directions and
 - **THEN** both buttons are reported.
 
 ### Requirement: Board-side profile switching
-The firmware SHALL switch the running profile on the press of an input mapped to next or previous profile, without writing flash, and the saved active profile SHALL remain the boot profile.
+The firmware SHALL switch the running profile on the press of one of two fixed keys (next, previous) that are shared by all profiles and produce no gamepad output, without writing flash, and the saved active profile SHALL remain the boot profile.
 
 #### Scenario: Switch key
-- **WHEN** a key mapped to next profile is pressed
+- **WHEN** the next-profile key is pressed
 - **THEN** the following profile becomes active until power cycle or another switch.
 
 ### Requirement: Profile LED colour

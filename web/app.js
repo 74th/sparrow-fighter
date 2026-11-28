@@ -26,13 +26,19 @@ function tokens(mask) {
   if (mask & P.ACT.LEFT) t.push(["←", "十字キー 左"]);
   if (mask & P.ACT.RIGHT) t.push(["→", "十字キー 右"]);
   for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) if (mask & P.buttonAction(n)) t.push(["B" + n, "ボタン " + n]);
-  if (mask & P.ACT.NEXT) t.push(["次P", "次のプロファイル"]);
-  if (mask & P.ACT.PREV) t.push(["前P", "前のプロファイル"]);
   return t;
 }
-function actionLabel(mask) {
+/** A fixed profile-switch key shows its role instead of a per-profile mapping. */
+function switchRole(idx) {
+  if (state.draft.nextKey === idx) return ["次P", "プロファイル切替キー（次へ）"];
+  if (state.draft.prevKey === idx) return ["前P", "プロファイル切替キー（前へ）"];
+  return null;
+}
+function actionLabel(mask, idx) {
+  const role = switchRole(idx);
+  if (role) return { tokens: [role[0]], long: role[1], kind: "switch" };
   const t = tokens(mask);
-  const kind = mask === 0 ? "none" : mask & (P.ACT.NEXT | P.ACT.PREV) ? "switch" : mask & 0xf && !(mask >> 4) ? "dpad" : "button";
+  const kind = mask === 0 ? "none" : mask & 0xf && !(mask >> 4) ? "dpad" : "button";
   return { tokens: t.map((x) => x[0]), long: t.length ? t.map((x) => x[1]).join(" + ") : "なし", kind };
 }
 const inputName = (i) => i === P.INPUT_C ? "ヌンチャク C" : i === P.INPUT_Z ? "ヌンチャク Z" : `行${Math.floor(i / P.COLS) + 1} 列${(i % P.COLS) + 1}`;
@@ -94,11 +100,6 @@ function render0() {
   const nameInput = $("name");
   if (document.activeElement !== nameInput || nameInput.value !== prof.name) nameInput.value = prof.name;
   if ($("color").value !== P.colorToHex(prof.color)) $("color").value = P.colorToHex(prof.color);
-  const hasSwitch = state.draft.profiles.map((p) => p.actions.some((m) => m & (P.ACT.NEXT | P.ACT.PREV)));
-  const warn = $("switch-warn");
-  const missing = hasSwitch.some(Boolean) ? hasSwitch.map((v, i) => (v ? null : i + 1)).filter(Boolean) : [];
-  warn.hidden = missing.length === 0;
-  warn.textContent = missing.length ? `プロファイル ${missing.join("・")} には切替キーがありません。本体のキーで切り替えた後、そのプロファイルからは本体のキーで切り替えられません（電源の入れ直しで起動時のプロファイルに戻ります）。` : "";
   $("name-count").textContent = `${P.nameBytesUsed(prof.name)} / ${P.NAME_LEN - 1} バイト（日本語は 1 文字 3 バイト）` + (prof.name ? "" : " 名前を入力してください");
 
   const writable = connected && !state.busy;
@@ -131,7 +132,7 @@ function render0() {
 }
 
 function decorate(btn, idx, prof) {
-  const l = actionLabel(prof.actions[idx]);
+  const l = actionLabel(prof.actions[idx], idx);
   btn.dataset.input = idx;
   btn.dataset.fk = "k" + idx;
   btn.dataset.kind = l.kind;
@@ -180,14 +181,15 @@ function arrowNav(e, from) {
 
 function renderPalette(prof) {
   const sel = state.selected;
+  const role = sel === null ? null : switchRole(sel);
   const mask = sel === null ? 0 : prof.actions[sel];
-  $("picker-title").textContent = sel === null ? "選択中: 未選択（スイッチを選んでください）" : `選択中: ${inputName(sel)}（現在: ${actionLabel(mask).long}）`;
+  $("picker-title").textContent = sel === null ? "選択中: 未選択（スイッチを選んでください）" : `選択中: ${inputName(sel)}（現在: ${actionLabel(mask, sel).long}）`;
   const items = [];
   const add = (bits, label, none = false) => {
     const b = make("button", { type: "button", textContent: label });
-    b.disabled = sel === null;
+    b.disabled = sel === null || !!role;
     b.dataset.fk = "p" + bits;
-    b.setAttribute("aria-pressed", String(sel !== null && (none ? mask === 0 : (mask & bits) === bits)));
+    b.setAttribute("aria-pressed", String(sel !== null && !role && (none ? mask === 0 : (mask & bits) === bits)));
     b.onclick = () => assign(bits);
     items.push(b);
   };
@@ -197,14 +199,40 @@ function renderPalette(prof) {
   add(P.ACT.UP, "↑ 上"); add(P.ACT.DOWN, "↓ 下"); add(P.ACT.LEFT, "← 左"); add(P.ACT.RIGHT, "→ 右");
   sep("ボタン（複数選択可）");
   for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) add(P.buttonAction(n), String(n));
-  sep("プロファイル切替（本体のキーで切り替え）");
-  add(P.ACT.PREV, "前のプロファイル"); add(P.ACT.NEXT, "次のプロファイル");
+  sep("プロファイル切替キー（全プロファイル共通・固定。出力には使われません）");
+  for (const [field, id, label] of [["prevKey", "sw-prev", "前のプロファイル"], ["nextKey", "sw-next", "次のプロファイル"]]) {
+    const b = make("button", { type: "button", textContent: label });
+    b.disabled = sel === null;
+    b.dataset.fk = id;
+    b.setAttribute("aria-pressed", String(sel !== null && state.draft[field] === sel));
+    b.onclick = () => setSwitchKey(field);
+    items.push(b);
+  }
   $("palette").replaceChildren(...items);
 }
 
 // ---- edits -------------------------------------------------------------------
+/** Toggles the selected input as the shared next/previous profile key. */
+function setSwitchKey(field) {
+  const sel = state.selected;
+  if (sel === null) return;
+  const other = field === "nextKey" ? "prevKey" : "nextKey";
+  if (state.draft[field] === sel) state.draft[field] = null;
+  else {
+    state.draft[field] = sel;
+    if (state.draft[other] === sel) state.draft[other] = null;
+    for (const p of state.draft.profiles) p.actions[sel] = 0; // a switch key has no output
+  }
+  state.flash = "";
+  render();
+}
+/** Switch keys never carry per-profile outputs. */
+function stripSwitchKeys(prof) {
+  for (const k of [state.draft.nextKey, state.draft.prevKey]) if (k !== null) prof.actions[k] = 0;
+}
+
 function assign(bits) {
-  if (state.selected === null) return;
+  if (state.selected === null || switchRole(state.selected)) return;
   const acts = state.draft.profiles[state.editing].actions;
   acts[state.selected] = bits === 0 ? 0 : acts[state.selected] & bits ? acts[state.selected] & ~bits : acts[state.selected] | bits;
   state.flash = "";
@@ -226,6 +254,7 @@ $("color").addEventListener("input", (e) => {
 $("reset-profile").onclick = () => {
   const p = state.draft.profiles[state.editing];
   p.actions = P.defaultProfile("", state.editing).actions;
+  stripSwitchKeys(p);
   state.flash = "";
   render();
 };
@@ -233,6 +262,7 @@ $("copy").onclick = () => {
   const src = Number($("copy-from").value);
   if (Number.isNaN(src)) return;
   state.draft.profiles[state.editing].actions = [...state.draft.profiles[src].actions];
+  stripSwitchKeys(state.draft.profiles[state.editing]);
   state.flash = "";
   render();
 };

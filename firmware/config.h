@@ -22,9 +22,8 @@
 #define ACT_BUTTON_BASE 4
 #define ACT_BUTTON_COUNT 16
 #define ACT_BUTTON(n) (1u << (ACT_BUTTON_BASE + (n))) /* n 0-based: button n+1 */
-#define ACT_PROFILE_NEXT (1u << 20)
-#define ACT_PROFILE_PREV (1u << 21)
-#define ACT_VALID_MASK 0x3fffffu
+#define ACT_VALID_MASK 0x0fffffu /* bits 20-23 are reserved */
+#define KEY_NONE 0xffu
 
 typedef struct {
   char name[CFG_NAME_LEN];
@@ -35,7 +34,10 @@ typedef struct {
 /* Serialized byte-for-byte as the protocol blob and the flash payload. */
 typedef struct {
   uint8_t active;
-  uint8_t reserved[3];
+  /* Fixed profile-switch keys, shared by all profiles (input index or
+   * KEY_NONE). They produce no gamepad output: their action must be 0. */
+  uint8_t next_key, prev_key;
+  uint8_t reserved;
   cfg_profile_t profile[CFG_PROFILES];
 } cfg_t;
 #define CFG_BLOB_SIZE sizeof(cfg_t)
