@@ -6,17 +6,18 @@ Sparrow Fighter は、分割キーボード **SparrowS v3** を PC 向けの **U
 
 **Wii ヌンチャクは任意の拡張です。** 接続すると左アナログスティックと C/Z ボタンが加わります。ヌンチャクがなくても、同じファームウェアで十字キーとボタンを使えます。
 
-## ゲームパッド用 UF2 をビルドする
+## SparrowS v3 とは
 
-Pico SDK（動作確認に使用した版は 2.1.1）、TinyUSB を含む SDK のサブモジュール、Arm GNU Toolchain（`arm-none-eabi-gcc` と `arm-none-eabi-g++`）、CMake、Ninja、Python 3 を用意します。Pico SDK 2.x で UF2 を生成するには picotool も必要です。SDK が picotool を取得できない環境では、インストール済みの `picotoolConfig.cmake` があるディレクトリを CMake の `-Dpicotool_DIR=パス` で指定できます。LED 用の PIO プログラムのために `pioasm` も使います。ホストの GCC が新しくて SDK 同梱の `pioasm` をビルドできない場合は、インストール済みの `pioasmConfig.cmake` があるディレクトリを `-Dpioasm_DIR=パス`（例: `~/.pico-sdk/tools/2.1.1/pioasm`）で指定します。[Pico SDK](https://github.com/raspberrypi/pico-sdk)
+SparrowS v3 は、右手のそばにマウスやトラックパッドを置きやすいように設計された、左右分割型の自作キーボードです。ガスケットマウントのケースを採用し、追加の I²C デバイスを接続するための Qwiic ポートも備えています。
 
-```sh
-export PICO_SDK_PATH=/path/to/pico-sdk
-cmake -S . -B build/gamepad -G Ninja -DPICO_BOARD=pico
-cmake --build build/gamepad --target sparrows_v3_gamepad
-```
+BOOTH でキットを購入できます。
 
-出力は `build/gamepad/sparrows_v3_gamepad.uf2` です。
+- [SparrowS v3 自作キーボードキット](https://74th.booth.pm/items/6655442)
+- [半組立済・SparrowS v3 自作キーボードキット](https://74th.booth.pm/items/6726537)
+
+## ダウンロードして使う
+
+通常は [最新の GitHub Release](https://github.com/74th/sparrow-fighter/releases/latest) から `sparrows_v3_gamepad.uf2` をダウンロードしてください。自分でビルドする場合は、後半の「ゲームパッド用 UF2 をビルドする」を参照してください。
 
 ## 書き込んで使う
 
@@ -95,6 +96,18 @@ sudo udevadm trigger --subsystem-match=hidraw
 ```
 
 その後 USB を抜き差ししてください。`uaccess` はログイン中のユーザーにだけアクセスを与えます。
+
+## ゲームパッド用 UF2 をビルドする
+
+Pico SDK（動作確認に使用した版は 2.1.1）、TinyUSB を含む SDK のサブモジュール、Arm GNU Toolchain（`arm-none-eabi-gcc` と `arm-none-eabi-g++`）、CMake、Ninja、Python 3 を用意します。Pico SDK 2.x で UF2 を生成するには picotool も必要です。SDK が picotool を取得できない環境では、インストール済みの `picotoolConfig.cmake` があるディレクトリを CMake の `-Dpicotool_DIR=パス` で指定できます。LED 用の PIO プログラムのために `pioasm` も使います。ホストの GCC が新しくて SDK 同梱の `pioasm` をビルドできない場合は、インストール済みの `pioasmConfig.cmake` があるディレクトリを `-Dpioasm_DIR=パス`（例: `~/.pico-sdk/tools/2.1.1/pioasm`）で指定します。[Pico SDK](https://github.com/raspberrypi/pico-sdk)
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+cmake -S . -B build/gamepad -G Ninja -DPICO_BOARD=pico
+cmake --build build/gamepad --target sparrows_v3_gamepad
+```
+
+出力は `build/gamepad/sparrows_v3_gamepad.uf2` です。
 
 ## テスト
 
