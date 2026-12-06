@@ -18,7 +18,10 @@ const clone = (c) => structuredClone(c);
 const dirty = () => state.draft && JSON.stringify(state.draft) !== JSON.stringify(state.saved);
 const draftValid = () => state.draft.profiles.every((p) => P.encodeName(p.name).length > 0) && state.draft.axes.every(P.axisValid);
 const xboxNames = ["A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT", "Guide", "未対応 14", "未対応 15", "未対応 16"];
+// Presentation order only; button numbers remain stable in saved profiles.
+const xboxOrder = [1, 2, 3, 4, 5, 6, 11, 12, 9, 10, 7, 8, 13, 14, 15, 16];
 const buttonName = (n) => state.draft?.mode === 1 ? xboxNames[n - 1] : `ボタン ${n}`;
+const buttonOrder = () => state.draft?.mode === 1 ? xboxOrder : Array.from({length: P.ACT.BUTTON_COUNT}, (_, i) => i + 1);
 
 /** Output names of a mask, in display order. */
 function tokens(mask) {
@@ -27,7 +30,7 @@ function tokens(mask) {
   if (mask & P.ACT.DOWN) t.push(["↓", "十字キー 下"]);
   if (mask & P.ACT.LEFT) t.push(["←", "十字キー 左"]);
   if (mask & P.ACT.RIGHT) t.push(["→", "十字キー 右"]);
-  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) if (mask & P.buttonAction(n)) t.push([state.draft?.mode === 1 ? buttonName(n) : "B" + n, buttonName(n)]);
+  for (const n of buttonOrder()) if (mask & P.buttonAction(n)) t.push([state.draft?.mode === 1 ? buttonName(n) : "B" + n, buttonName(n)]);
   return t;
 }
 /** A fixed profile-switch key shows its role instead of a per-profile mapping. */
@@ -255,7 +258,7 @@ function renderPalette(prof) {
   sep("十字キー");
   add(P.ACT.UP, "↑ 上"); add(P.ACT.DOWN, "↓ 下"); add(P.ACT.LEFT, "← 左"); add(P.ACT.RIGHT, "→ 右");
   sep("ボタン（複数選択可）");
-  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) add(P.buttonAction(n), state.draft.mode === 1 ? buttonName(n) : String(n));
+  for (const n of buttonOrder()) add(P.buttonAction(n), state.draft.mode === 1 ? buttonName(n) : String(n));
   sep("プロファイル切替キー（全プロファイル共通・固定。出力には使われません）");
   for (const [field, id, label] of [["prevKey", "sw-prev", "前のプロファイル"], ["nextKey", "sw-next", "次のプロファイル"]]) {
     const b = make("button", { type: "button", textContent: label });

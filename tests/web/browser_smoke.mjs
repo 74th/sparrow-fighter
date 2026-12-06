@@ -102,6 +102,7 @@ try {
   await exec("const e = document.querySelector('#gamepad-mode'); e.value = '1'; e.dispatchEvent(new Event('change', {bubbles:true}));");
   assert.equal(await keyText(8), "A");
   assert.match(await text('[data-fk="p16"]'), /A/);
+  assert.deepEqual(await exec("return Array.from(document.querySelectorAll('#palette button[data-fk]')).filter(e => +e.dataset.fk.slice(1) >= 16 && +e.dataset.fk.slice(1) <= 524288).map(e => e.textContent)"), ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "RS", "Back", "Start", "Guide", "未対応 14", "未対応 15", "未対応 16"]);
   await exec("const e = document.querySelector('#gamepad-mode'); e.value = '0'; e.dispatchEvent(new Event('change', {bubbles:true}));");
 
   // select a key, give it several outputs -> unsaved
