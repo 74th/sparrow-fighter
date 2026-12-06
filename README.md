@@ -57,7 +57,7 @@ USB を抜いてから、Wii ヌンチャクを Adafruit Wii Nunchuck Breakout A
 
 ## ブラウザでキー割り当てを設定する
 
-Chrome または Edge で設定ページ（`web/index.html`。GitHub Pages では `/sparrow-fighter/`）を開き、「デバイスに接続」から `SparrowS v3 Gamepad` を選びます（サーバー・外部ライブラリ不要。HTTPS か localhost で開いてください）。ローカルで試すには `python3 -m http.server -d web 8000` を実行し、`http://localhost:8000/` を開きます。
+Chrome または Edge で [Sparrow Fighter 設定ページ](https://74th.github.io/sparrow-fighter/) を開き、「デバイスに接続」から `SparrowS v3 Gamepad` を選びます。ローカルの `web/index.html` を使う場合は、`python3 -m http.server -d web 8000` を実行して `http://localhost:8000/` を開きます（HTTPS または localhost が必要です）。
 
 - ゲームパッドモードは新規・初期設定時は XInput です。HID を使うには HID を選んで保存し、USB を抜き差ししてください。モードが変わるとブラウザのデバイス選択を再度求められる場合があります。保存済みのモードはファームウェアの更新後も維持され、旧版の設定は HID として読み込まれます。
 - XInput のボタン 1〜13 は順に A、B、X、Y、LB、RB、Back、Start、LS、RS、LT、RT、Guide です。LT/RT は押すと最大値、14〜16 は XInput では出力されません。ヌンチャクは左スティックです。
