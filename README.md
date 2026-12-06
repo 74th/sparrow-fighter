@@ -1,6 +1,6 @@
 # Sparrow Fighter
 
-Sparrow Fighter は、分割キーボード **SparrowS v3** を PC 向けの **USB HID ゲームパッド**として使うファームウェアです。左基板のスイッチを十字キー、右基板のスイッチをボタンとして使います。
+Sparrow Fighter は、分割キーボード **SparrowS v3** を PC 向けの **USB HID または XInput ゲームパッド**として使うファームウェアです。左基板のスイッチを十字キー、右基板のスイッチをボタンとして使います。
 
 **Wii ヌンチャクは任意の拡張です。** 接続すると左アナログスティックと C/Z ボタンが加わります。ヌンチャクがなくても、同じファームウェアで十字キーとボタンを使えます。
 
@@ -51,6 +51,10 @@ USB を抜いてから、Wii ヌンチャクを Adafruit Wii Nunchuck Breakout A
 
 Chrome または Edge で設定ページ（`web/index.html`。GitHub Pages では `/sparrow-fighter/`）を開き、「デバイスに接続」から `SparrowS v3 Gamepad` を選びます（サーバー・外部ライブラリ不要。HTTPS か localhost で開いてください）。ローカルで試すには `python3 -m http.server -d web 8000` を実行し、`http://localhost:8000/` を開きます。
 
+- ゲームパッドモードは新規・初期設定時は XInput です。HID を使うには HID を選んで保存し、USB を抜き差ししてください。モードが変わるとブラウザのデバイス選択を再度求められる場合があります。保存済みのモードはファームウェアの更新後も維持され、旧版の設定は HID として読み込まれます。
+- XInput のボタン 1〜13 は順に A、B、X、Y、LB、RB、Back、Start、LS、RS、LT、RT、Guide です。LT/RT は押すと最大値、14〜16 は XInput では出力されません。ヌンチャクは左スティックです。
+- 設定ページにつながらない場合は、BOOT を押しながら接続して以前の UF2 を書き戻せます。XInput モードの保存後に旧版を書き戻すと、新形式の設定が旧版に認識されない場合があります。
+
 - プロファイルは 4 つ。名前（UTF-8 で 23 バイトまで）、LED の色、62 個の物理スイッチとヌンチャク C/Z の割り当てを持ちます。スティックは固定です。キー配置は SparrowS v3 の実物（キーの幅、列ごとのずれ、傾いた親指キー）に合わせて表示します。
 - **1 つのキーに複数の出力**を割り当てられます（十字キーの 4 方向、ボタン 1–16 の任意の組み合わせ。1 回の押下で同時に出力）。上と下、左と右の同時出力は従来どおりニュートラルになります。
 - **本体のキーでプロファイルを切り替える**には、「プロファイル切替キー」（次へ／前へ）を指定します。切替キーは全プロファイル共通の固定キーで、どのプロファイルでも同じキーのまま、ゲームパッドの出力には使われません（ヌンチャク C/Z も指定可。指定するとそのキーの割り当ては全プロファイルで解除されます）。切り替えはフラッシュに書かず、電源を入れ直すと「起動時」のプロファイルに戻ります。設定ページは 1 秒ごとに使用中のプロファイルを確認して表示します。
@@ -61,7 +65,7 @@ Chrome または Edge で設定ページ（`web/index.html`。GitHub Pages で�
 - 保存時、フラッシュ消去（約 50 ms、8 回に 1 回）と書き込み（約 1–2 ms）の間はファームウェアが停止し、その間の入力が遅れます。ゲーム中には保存しないでください。
 - ゲームパッド用 UF2 を書き込んでも、フラッシュ末尾の設定は消えません（UF2 は先頭からイメージ分のみ書き込みます）。末尾を含めて消すには `picotool erase` などを使います。リンカースクリプトはフラッシュ容量から末尾 8 KiB を除いてあり、イメージが重なるとビルドに失敗します。
 
-プロトコル（USB HID の独立したベンダー定義インターフェース、使用ページ `0xFF5F`、64 バイトのリクエスト／レスポンス、バージョン 2）は `firmware/config_proto.h` と `openspec/changes/add-webhid-configurator/design.md` にあります。ゲームパッドのコレクションは変更していません。
+プロトコル（USB HID の独立したベンダー定義インターフェース、使用ページ `0xFF5F`、64 バイトのリクエスト／レスポンス、バージョン 3）は `firmware/config_proto.h` にあります。古い設定ページとは互換性がないため、ファームウェアとページを同じ版にしてください。
 
 ### Linux で権限エラーになる場合
 
@@ -83,6 +87,7 @@ sudo udevadm trigger --subsystem-match=hidraw
 mkdir -p build
 FW="-std=c11 -Wall -Wextra -Werror -pedantic -Ifirmware"
 cc $FW firmware/config.c firmware/gamepad_logic.c tests/gamepad_test.c -o build/gamepad_test && build/gamepad_test
+cc $FW firmware/xinput_report.c tests/xinput_report_test.c -o build/xinput_report_test && build/xinput_report_test
 cc $FW -fsanitize=address,undefined firmware/config.c firmware/config_store.c firmware/config_proto.c \
     firmware/gamepad_logic.c tests/config_test.c -o build/config_test && build/config_test   # 保存・電源断・プロトコル
 cc -std=gnu11 -Wall -Wextra -Ifirmware -I"$PICO_SDK_PATH/lib/tinyusb/src" -DCFG_TUSB_MCU=OPT_MCU_RP2040 \

@@ -57,6 +57,7 @@ static bool v1_convert(const record_v1_t *r, cfg_t *out) {
       r->crc != cfg_crc32(r, offsetof(record_v1_t, crc)))
     return false;
   cfg_default(out);
+  out->gamepad_mode = GAMEPAD_MODE_HID; /* v1 had no mode selection */
   if (r->blob[0] >= CFG_PROFILES)
     return false;
   out->active = r->blob[0];

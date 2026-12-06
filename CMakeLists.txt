@@ -47,7 +47,7 @@ pico_add_extra_outputs(nunchuk_pico)
 
 add_executable(sparrows_v3_gamepad firmware/gamepad_main.c firmware/gamepad_logic.c
     firmware/nunchuk.c firmware/usb_descriptors.c firmware/config.c
-    firmware/config_store.c firmware/config_proto.c)
+    firmware/config_store.c firmware/config_proto.c firmware/xinput_report.c firmware/xinput_usb.c)
 target_compile_features(sparrows_v3_gamepad PRIVATE c_std_11)
 target_include_directories(sparrows_v3_gamepad PRIVATE firmware)
 target_link_libraries(sparrows_v3_gamepad PRIVATE pico_stdlib hardware_i2c hardware_pio hardware_clocks pico_flash tinyusb_device tinyusb_board)

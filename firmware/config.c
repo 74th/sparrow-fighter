@@ -21,6 +21,7 @@ bool cfg_cell_exists(unsigned row, unsigned col) {
 
 void cfg_default(cfg_t *cfg) {
   memset(cfg, 0, sizeof *cfg);
+  cfg->gamepad_mode = GAMEPAD_MODE_XINPUT;
   cfg->next_key = cfg->prev_key = KEY_NONE;
   static const char *const names[CFG_PROFILES] = {"Default", "Profile 2",
                                                   "Profile 3", "Profile 4"};
@@ -95,7 +96,7 @@ bool cfg_name_valid(const char name[CFG_NAME_LEN]) {
 bool cfg_validate(const cfg_t *cfg) {
   if (cfg->active >= CFG_PROFILES)
     return false;
-  if (cfg->reserved)
+  if (cfg->gamepad_mode > GAMEPAD_MODE_XINPUT)
     return false;
   for (unsigned k = 0; k < 2; ++k) {
     uint8_t key = k ? cfg->prev_key : cfg->next_key;

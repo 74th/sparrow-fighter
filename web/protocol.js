@@ -1,7 +1,8 @@
-// Sparrow Fighter configuration protocol v2 (see firmware/config_proto.h).
+// Sparrow Fighter configuration protocol v3 (see firmware/config_proto.h).
 // DOM-free so that it can be tested in Node with a mock HIDDevice.
 
 export const FILTER = { vendorId: 0xcafe, productId: 0x4011, usagePage: 0xff5f, usage: 0x01 };
+export const FILTER_XINPUT = { ...FILTER, productId: 0x4012 };
 export const PACKET = 64;
 export const PROFILES = 4;
 export const NAME_LEN = 24;
@@ -74,6 +75,8 @@ export function encodeConfig(config) {
   if (!(config.active >= 0 && config.active < PROFILES)) throw new RangeError("active profile");
   const out = new Uint8Array(BLOB_SIZE);
   out[0] = config.active;
+  if (![0, 1].includes(config.mode)) throw new RangeError("gamepad mode");
+  out[3] = config.mode;
   for (const [i, key] of [[1, config.nextKey], [2, config.prevKey]]) {
     if (key === null) out[i] = 0xff;
     else if (Number.isInteger(key) && key >= 0 && key < INPUTS) out[i] = key;
@@ -120,7 +123,8 @@ export function decodeConfig(blob) {
   }
   if (blob[0] >= PROFILES) throw new ProtocolError("有効プロファイルが不正です");
   const key = (v) => { if (v === 0xff) return null; if (v >= INPUTS) throw new ProtocolError("切替キーが不正です"); return v; };
-  return { active: blob[0], nextKey: key(blob[1]), prevKey: key(blob[2]), profiles };
+  if (blob[3] > 1) throw new ProtocolError("ゲームパッドモードが不正です");
+  return { active: blob[0], nextKey: key(blob[1]), prevKey: key(blob[2]), mode: blob[3], profiles };
 }
 
 export const DEFAULT_COLORS = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
@@ -228,7 +232,7 @@ export class ConfigDevice {
       version: r[3], profiles: r[4], nameLen: r[5], rows: r[6], cols: r[7],
       active: r[8], storage: r[9], blobSize: r[10] | (r[11] << 8), revision: u32(r, 12), maxChunk: r[16], running: r[17],
     };
-    if (info.version !== 2) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェア（UF2）とこのページを同じ版に更新してください`);
+    if (info.version !== 3) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェア（UF2）とこのページを同じ版に更新してください`);
     if (info.profiles !== PROFILES || info.nameLen !== NAME_LEN || info.rows !== ROWS || info.cols !== COLS || info.blobSize !== BLOB_SIZE || info.maxChunk < 1 || info.maxChunk > MAX_CHUNK || info.running >= PROFILES)
       throw new ProtocolError("デバイスの構成がこのページと一致しません");
     return info;

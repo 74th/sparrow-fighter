@@ -44,6 +44,7 @@ test("default blob equals firmware defaults; hello/load", async () => {
     assert.equal(info.revision, 0);
     assert.equal(info.storage, P.STORAGE.EMPTY);
     assert.equal(config.active, 0);
+    assert.equal(config.mode, 1);
     assert.equal(config.nextKey, null); assert.equal(config.prevKey, null);
     const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
     config.profiles.forEach((p, i) => {
@@ -64,6 +65,7 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     config.profiles[1].actions[1] = P.ACT.NONE;
     config.profiles[1].color = [1, 2, 3];
     config.active = 1;
+    config.mode = 1;
     const rev = await dev.save(config, info.revision);
     assert.equal(rev, 1);
     // a second tab with the old revision cannot overwrite
@@ -79,6 +81,7 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     assert.equal(info.storage, P.STORAGE.LOADED);
     assert.equal(info.revision, 2);
     assert.equal(config.active, 2);
+    assert.equal(config.mode, 1);
     assert.equal(config.profiles[1].name, "格闘ゲーム");
     assert.equal(config.profiles[1].actions[0], P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP);
     assert.equal(config.nextKey, 5); assert.equal(config.prevKey, P.INPUT_Z);
@@ -97,6 +100,8 @@ test("firmware rejects invalid data the client would not send", async () => {
     assert.throws(() => P.encodeConfig(blank), RangeError);
     const weird = structuredClone(bad); weird.profiles[0].actions[5] = 1 << 20;
     assert.throws(() => P.encodeConfig(weird), RangeError);
+    const invalidMode = structuredClone(bad); invalidMode.mode = 2;
+    assert.throws(() => P.encodeConfig(invalidMode), RangeError);
     const sw = structuredClone(bad); sw.nextKey = 4; sw.prevKey = 4;
     assert.throws(() => P.encodeConfig(sw), RangeError);              // same key twice
     sw.prevKey = 22;                                                   // (1,8) carries button 7
@@ -117,7 +122,7 @@ test("timeout then recovery; requests are serialized; disconnect rejects", async
   await withDevice(null, async (dev, hid) => {
     hid.drop = 1;
     await assert.rejects(dev.hello(), (e) => e.kind === "timeout");
-    assert.equal((await dev.hello()).version, 2);
+    assert.equal((await dev.hello()).version, 3);
     const all = await Promise.all([dev.hello(), dev.hello(), dev.hello()]);
     assert.equal(all.length, 3);
   }, {}, { timeoutMs: 200 });

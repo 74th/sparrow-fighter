@@ -9,6 +9,7 @@
 #include "pico/stdlib.h"
 #include "tusb.h"
 #include "usb_descriptors.h"
+#include "xinput_usb.h"
 #include "ws2812.pio.h"
 #include <string.h>
 
@@ -174,11 +175,13 @@ int main(void) {
     gpio_pull_down(rows[i]);
   }
   led_init();
-  tusb_init();
   const store_ops_t store_ops = {(const uint8_t *)(XIP_BASE + STORE_FLASH_OFFSET),
                                  store_erase, store_program, NULL};
   static proto_t proto;
   proto_init(&proto, &store_ops);
+  const uint8_t boot_mode = proto.live.gamepad_mode;
+  usb_set_gamepad_mode(boot_mode);
+  tusb_init();
   uint8_t request[PROTO_PACKET], response[PROTO_PACKET];
   bool response_pending = false;
   switch_state_t switch_state = {0};
@@ -195,7 +198,7 @@ int main(void) {
     /* Configuration requests are handled here, never in a USB callback, as a
      * save blocks for the duration of a flash erase/program. */
     if (response_pending) {
-      if (tud_hid_n_ready(1) && tud_hid_n_report(1, 0, response, sizeof response))
+      if (tud_hid_n_ready(usb_config_instance()) && tud_hid_n_report(usb_config_instance(), 0, response, sizeof response))
         response_pending = false;
     } else if (config_request_take(request)) {
       proto_handle(&proto, request, response);
@@ -235,13 +238,14 @@ int main(void) {
       }
     }
     now = time_us_64();
-    if (now >= next_report && tud_hid_ready()) {
+    if (now >= next_report) {
       gamepad_report =
           gamepad_map(&proto.live.profile[proto.running], debounce.stable,
                       nunchuk.valid, nunchuk.x, nunchuk.y,
                       nunchuk.c, nunchuk.z);
-      tud_hid_report(0, &gamepad_report, sizeof gamepad_report);
-      next_report = now + 1000;
+      bool sent = boot_mode == GAMEPAD_MODE_XINPUT ? xinput_send(&gamepad_report) :
+                  (tud_hid_ready() && tud_hid_report(0, &gamepad_report, sizeof gamepad_report));
+      if (sent) next_report = now + 1000;
     }
   }
 }

@@ -34,6 +34,13 @@
   </section>
 
   <div id="editor" hidden>
+    <section class="card">
+      <h2>ゲームパッドモード</h2>
+      <label class="field">出力方式
+        <select id="gamepad-mode"><option value="0">USB HID</option><option value="1">XInput（Windows）</option></select>
+      </label>
+      <p class="hint">変更を保存した後、USB を抜き差しするとモードが切り替わります。</p>
+    </section>
     <section class="card" aria-labelledby="h-profiles">
       <h2 id="h-profiles">プロファイル</h2>
       <div id="profiles" class="profiles" role="group" aria-label="編集するプロファイル"></div>

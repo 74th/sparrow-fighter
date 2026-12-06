@@ -2,7 +2,7 @@
 #define CONFIG_PROTO_H
 #include "config_store.h"
 
-#define PROTO_VERSION 2
+#define PROTO_VERSION 3
 #define PROTO_PACKET 64
 #define PROTO_MAX_CHUNK 48
 #define PROTO_USAGE_PAGE 0xFF5F

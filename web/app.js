@@ -17,6 +17,8 @@ const state = {
 const clone = (c) => structuredClone(c);
 const dirty = () => state.draft && JSON.stringify(state.draft) !== JSON.stringify(state.saved);
 const draftValid = () => state.draft.profiles.every((p) => P.encodeName(p.name).length > 0);
+const xboxNames = ["A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT", "Guide", "未対応 14", "未対応 15", "未対応 16"];
+const buttonName = (n) => state.draft?.mode === 1 ? xboxNames[n - 1] : `ボタン ${n}`;
 
 /** Output names of a mask, in display order. */
 function tokens(mask) {
@@ -25,7 +27,7 @@ function tokens(mask) {
   if (mask & P.ACT.DOWN) t.push(["↓", "十字キー 下"]);
   if (mask & P.ACT.LEFT) t.push(["←", "十字キー 左"]);
   if (mask & P.ACT.RIGHT) t.push(["→", "十字キー 右"]);
-  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) if (mask & P.buttonAction(n)) t.push(["B" + n, "ボタン " + n]);
+  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) if (mask & P.buttonAction(n)) t.push([state.draft?.mode === 1 ? buttonName(n) : "B" + n, buttonName(n)]);
   return t;
 }
 /** A fixed profile-switch key shows its role instead of a per-profile mapping. */
@@ -81,6 +83,7 @@ function render0() {
   $("intro").hidden = !!state.draft;
   $("editor").hidden = !state.draft;
   if (!state.draft) return;
+  $("gamepad-mode").value = String(state.draft.mode);
 
   const act = state.draft.active;
   const prof = state.draft.profiles[state.editing];
@@ -198,7 +201,7 @@ function renderPalette(prof) {
   sep("十字キー");
   add(P.ACT.UP, "↑ 上"); add(P.ACT.DOWN, "↓ 下"); add(P.ACT.LEFT, "← 左"); add(P.ACT.RIGHT, "→ 右");
   sep("ボタン（複数選択可）");
-  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) add(P.buttonAction(n), String(n));
+  for (let n = 1; n <= P.ACT.BUTTON_COUNT; n++) add(P.buttonAction(n), state.draft.mode === 1 ? buttonName(n) : String(n));
   sep("プロファイル切替キー（全プロファイル共通・固定。出力には使われません）");
   for (const [field, id, label] of [["prevKey", "sw-prev", "前のプロファイル"], ["nextKey", "sw-next", "次のプロファイル"]]) {
     const b = make("button", { type: "button", textContent: label });
@@ -287,12 +290,15 @@ function handleError(e) {
 }
 
 $("save").onclick = () => guarded(async () => {
+  const modeChanged = state.saved.mode !== state.draft.mode;
   const rev = await state.dev.save(state.draft, state.revision);
   state.revision = rev;
   state.saved = clone(state.draft);
-  state.flash = `保存しました（リビジョン ${rev}）。読み戻しで一致を確認しました。`;
+  state.flash = `保存しました（リビジョン ${rev}）。読み戻しで一致を確認しました。` + (modeChanged ? " モードを切り替えるには USB を抜き差ししてください。" : "");
   showMessage("");
 });
+
+$("gamepad-mode").onchange = (event) => { state.draft.mode = Number(event.target.value); render(); };
 
 $("activate").onclick = () => guarded(async () => {
   const rev = await state.dev.setActive(state.editing, state.revision);
@@ -383,7 +389,7 @@ async function attach(hid) {
 
 $("connect").onclick = async () => {
   try {
-    const [hid] = await navigator.hid.requestDevice({ filters: [P.FILTER] });
+    const [hid] = await navigator.hid.requestDevice({ filters: [P.FILTER, P.FILTER_XINPUT] });
     if (hid) await attach(hid);
   } catch (e) {
     showMessage("デバイスの選択に失敗しました: " + (e && e.message ? e.message : e), "error");
@@ -409,7 +415,7 @@ if (!("hid" in navigator)) {
   navigator.hid.getDevices().then((list) => { const d = list.find(matches); if (d) attach(d); }).catch(() => {});
 }
 function matches(d) {
-  return d.vendorId === P.FILTER.vendorId && d.productId === P.FILTER.productId &&
+  return d.vendorId === P.FILTER.vendorId && [P.FILTER.productId, P.FILTER_XINPUT.productId].includes(d.productId) &&
     d.collections.some((c) => c.usagePage === P.FILTER.usagePage && c.usage === P.FILTER.usage);
 }
 render();

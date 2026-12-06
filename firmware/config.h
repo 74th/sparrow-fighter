@@ -24,6 +24,8 @@
 #define ACT_BUTTON(n) (1u << (ACT_BUTTON_BASE + (n))) /* n 0-based: button n+1 */
 #define ACT_VALID_MASK 0x0fffffu /* bits 20-23 are reserved */
 #define KEY_NONE 0xffu
+#define GAMEPAD_MODE_HID 0u
+#define GAMEPAD_MODE_XINPUT 1u
 
 typedef struct {
   char name[CFG_NAME_LEN];
@@ -37,7 +39,7 @@ typedef struct {
   /* Fixed profile-switch keys, shared by all profiles (input index or
    * KEY_NONE). They produce no gamepad output: their action must be 0. */
   uint8_t next_key, prev_key;
-  uint8_t reserved;
+  uint8_t gamepad_mode; /* zero in protocol-v2 records: HID */
   cfg_profile_t profile[CFG_PROFILES];
 } cfg_t;
 #define CFG_BLOB_SIZE sizeof(cfg_t)

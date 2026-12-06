@@ -66,7 +66,8 @@ static void test_crc_and_defaults(void) {
   bad = c; bad.next_key = 4 * 14; assert(!cfg_validate(&bad));        /* no key at (4,0) */
   bad = c; bad.next_key = 72; assert(!cfg_validate(&bad));
   bad = c; bad.next_key = bad.prev_key = 4; assert(!cfg_validate(&bad));
-  bad = c; bad.reserved = 1; assert(!cfg_validate(&bad));
+  bad = c; bad.gamepad_mode = GAMEPAD_MODE_XINPUT; assert(cfg_validate(&bad));
+  bad.gamepad_mode = 2; assert(!cfg_validate(&bad));
   bad = c; bad.prev_key = 2 * 14 + 2; assert(!cfg_validate(&bad));    /* has a D-pad action */
   bad = c; bad.active = 4; assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 'a', CFG_NAME_LEN); assert(!cfg_validate(&bad));
@@ -86,8 +87,10 @@ static void test_store_basic(void) {
   cfg_t c, l; uint32_t rev;
   assert(store_load(&ops, &l, &rev) == STORE_EMPTY && rev == 0);
   cfg_default(&c);
+  assert(l.gamepad_mode == GAMEPAD_MODE_XINPUT && c.gamepad_mode == GAMEPAD_MODE_XINPUT);
   for (unsigned i = 1; i <= 40; ++i) { /* crosses sector switches repeatedly */
     c.active = i % 4;
+    c.gamepad_mode = i % 2;
     cfg_set_action(&c.profile[0], 0, i % 5);
     assert(store_save(&ops, &c, &rev) && rev == i);
     assert(store_load(&ops, &l, &rev) == STORE_LOADED && rev == i);
@@ -106,8 +109,9 @@ static void test_store_power_loss(void) {
       store_ops_t ops = ops_for(&s);
       cfg_t old, nw, l; uint32_t rev;
       cfg_default(&old);
+      old.gamepad_mode = GAMEPAD_MODE_HID;
       for (int i = 0; i < prefill; ++i) { old.active = i % 4; assert(store_save(&ops, &old, &rev)); }
-      nw = old; nw.active = (old.active + 1) % 4; set_name(nw.profile[2].name, "new");
+      nw = old; nw.active = (old.active + 1) % 4; nw.gamepad_mode = GAMEPAD_MODE_XINPUT; set_name(nw.profile[2].name, "new");
       s.budget = budget;
       bool ok = store_save(&ops, &nw, &rev);
       s.budget = -1; s.dead = false;
@@ -182,6 +186,7 @@ static void test_migration(void) {
   assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_C) == ACT_BUTTON(12));
   assert(cfg_action(&l.profile[0], CFG_INPUT_NUNCHUK_Z) == ACT_BUTTON(13));
   assert(l.profile[0].color[2] == 255 && l.profile[1].color[1] == 200); /* default colours */
+  assert(l.gamepad_mode == GAMEPAD_MODE_HID);
   assert(cfg_validate(&l) && l.next_key == KEY_NONE && l.prev_key == KEY_NONE);
   /* the next save is v2, newer, and does not disturb the v1 data's fallback */
   l.profile[1].color[0] = 77;
@@ -241,7 +246,7 @@ static void test_proto(void) {
   proto_t p; proto_init(&p, &ops);
   uint8_t r[64];
   assert(call(&p, r, CMD_HELLO, 0, 0) == ST_OK);
-  assert(r[3] == 2 && r[17] == 0 && r[4] == 4 && r[5] == 24 && r[6] == 5 && r[7] == 14 && r[8] == 0 &&
+  assert(r[3] == PROTO_VERSION && r[17] == 0 && r[4] == 4 && r[5] == 24 && r[6] == 5 && r[7] == 14 && r[8] == 0 &&
          r[9] == STORE_EMPTY && r[10] + (r[11] << 8) == 976 && g32(r + 12) == 0 && r[16] == 48);
   /* read whole blob */
   cfg_t def; cfg_default(&def);

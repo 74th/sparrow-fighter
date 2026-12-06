@@ -66,6 +66,10 @@ try {
   assert.equal(await style(0, "transform"), "");
   assert.match(await style(21, "width"), /\* 2 /);                 // row 1, col 7 is 2u wide
   await shot("2-connected");
+  await exec("const e = document.querySelector('#gamepad-mode'); e.value = '1'; e.dispatchEvent(new Event('change', {bubbles:true}));");
+  assert.equal(await keyText(8), "A");
+  assert.match(await text('[data-fk="p16"]'), /A/);
+  await exec("const e = document.querySelector('#gamepad-mode'); e.value = '0'; e.dispatchEvent(new Event('change', {bubbles:true}));");
 
   // select a key, give it several outputs -> unsaved
   await click('[data-input="0"]');

@@ -5,6 +5,9 @@
 
 /* Zero is the neutral value for every field, including the hat's null state. */
 gamepad_report_t gamepad_report = {0};
+static uint8_t gamepad_mode;
+void usb_set_gamepad_mode(uint8_t mode) { gamepad_mode = mode; }
+uint8_t usb_config_instance(void) { return gamepad_mode == GAMEPAD_MODE_XINPUT ? 0 : 1; }
 
 static const tusb_desc_device_t device = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -20,6 +23,13 @@ static const tusb_desc_device_t device = {
     .bNumConfigurations = 1,
 };
 uint8_t const *tud_descriptor_device_cb(void) {
+  static tusb_desc_device_t xinput_device;
+  if (gamepad_mode == GAMEPAD_MODE_XINPUT) {
+    xinput_device = device;
+    xinput_device.idProduct = 0x4012;
+    xinput_device.bcdUSB = 0x0210;
+    return (uint8_t const *)&xinput_device;
+  }
   return (uint8_t const *)&device;
 }
 static uint8_t const report[] = {
@@ -75,7 +85,7 @@ static uint8_t const config_report[] = {
     HID_OUTPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),
     HID_COLLECTION_END};
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
-  return instance == 1 ? config_report : report;
+  return instance == usb_config_instance() ? config_report : report;
 }
 
 static uint8_t config_rx[PROTO_PACKET];
@@ -96,9 +106,31 @@ static uint8_t const config[] = {
                        1),
     TUD_HID_INOUT_DESCRIPTOR(1, 0, HID_ITF_PROTOCOL_NONE, sizeof config_report,
                              0x02, 0x82, PROTO_PACKET, 4)};
+static uint8_t const config_xinput[] = {
+    TUD_CONFIG_DESCRIPTOR(1, 2, 0, TUD_CONFIG_DESC_LEN + 39 + TUD_HID_INOUT_DESC_LEN, 0, 100),
+    9, TUSB_DESC_INTERFACE, 0, 0, 2, 0xff, 0x5d, 1, 0,
+    16, 0x21, 0x10, 0x01, 0x01, 0x24, 0x81, 0x14, 0x03, 0, 0x03, 0x13, 0x02, 0, 0x03, 0,
+    7, TUSB_DESC_ENDPOINT, 0x81, 3, 32, 0, 4,
+    7, TUSB_DESC_ENDPOINT, 0x02, 3, 32, 0, 8,
+    TUD_HID_INOUT_DESCRIPTOR(1, 0, HID_ITF_PROTOCOL_NONE, sizeof config_report, 0x03, 0x83, PROTO_PACKET, 4)};
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
   (void)index;
-  return config;
+  return gamepad_mode == GAMEPAD_MODE_XINPUT ? config_xinput : config;
+}
+enum { MS_VENDOR_CODE = 0x21, MS_DESC_LEN = 46 };
+static const uint8_t bos[] = { TUD_BOS_DESCRIPTOR(TUD_BOS_DESC_LEN + TUD_BOS_MICROSOFT_OS_DESC_LEN, 1),
+  TUD_BOS_MS_OS_20_DESCRIPTOR(MS_DESC_LEN, MS_VENDOR_CODE) };
+static const uint8_t ms_desc[] = {
+  U16_TO_U8S_LE(10), U16_TO_U8S_LE(MS_OS_20_SET_HEADER_DESCRIPTOR), U32_TO_U8S_LE(0x06030000), U16_TO_U8S_LE(MS_DESC_LEN),
+  U16_TO_U8S_LE(8), U16_TO_U8S_LE(MS_OS_20_SUBSET_HEADER_CONFIGURATION), 0, 0, U16_TO_U8S_LE(36),
+  U16_TO_U8S_LE(8), U16_TO_U8S_LE(MS_OS_20_SUBSET_HEADER_FUNCTION), 0, 0, U16_TO_U8S_LE(28),
+  U16_TO_U8S_LE(20), U16_TO_U8S_LE(MS_OS_20_FEATURE_COMPATBLE_ID), 'X','U','S','B','1','0',0,0, 0,0,0,0,0,0,0,0
+};
+uint8_t const *tud_descriptor_bos_cb(void) { return gamepad_mode == GAMEPAD_MODE_XINPUT ? bos : NULL; }
+bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const *req) {
+  if (stage != CONTROL_STAGE_SETUP) return true;
+  if (gamepad_mode != GAMEPAD_MODE_XINPUT || req->bRequest != MS_VENDOR_CODE || req->wIndex != 7) return false;
+  return tud_control_xfer(rhport, req, (void *)ms_desc, sizeof ms_desc);
 }
 uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
   (void)langid;
@@ -123,7 +155,7 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
                                hid_report_type_t type, uint8_t *buffer,
                                uint16_t reqlen) {
-  if (instance != 0 || report_id != 0 || type != HID_REPORT_TYPE_INPUT)
+  if (gamepad_mode != GAMEPAD_MODE_HID || instance != 0 || report_id != 0 || type != HID_REPORT_TYPE_INPUT)
     return 0;
   uint16_t length = reqlen < sizeof gamepad_report ? reqlen : sizeof gamepad_report;
   memcpy(buffer, &gamepad_report, length);
@@ -133,7 +165,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
                            hid_report_type_t type, uint8_t const *buffer,
                            uint16_t size) {
   /* Data from the OUT endpoint arrives as INVALID, SET_REPORT as OUTPUT. */
-  if (instance != 1 || report_id != 0 ||
+  if (instance != usb_config_instance() || report_id != 0 ||
       (type != HID_REPORT_TYPE_INVALID && type != HID_REPORT_TYPE_OUTPUT) ||
       size != PROTO_PACKET)
     return;
