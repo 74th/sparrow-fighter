@@ -24,7 +24,8 @@ void cfg_default(cfg_t *cfg) {
   cfg->gamepad_mode = GAMEPAD_MODE_XINPUT;
   for (unsigned i = 0; i < 2; ++i)
     cfg->axis[i] = (cfg_axis_t){43, 128, 213, 10, 100};
-  cfg->next_key = cfg->prev_key = KEY_NONE;
+  cfg->next_key = 0; /* (0,0): next profile; shared by all profiles */
+  cfg->prev_key = KEY_NONE;
   static const char *const names[CFG_PROFILES] = {"Default", "Profile 2",
                                                   "Profile 3", "Profile 4"};
   static const uint8_t colors[CFG_PROFILES][3] = {
@@ -33,17 +34,20 @@ void cfg_default(cfg_t *cfg) {
     cfg_profile_t *f = &cfg->profile[p];
     strcpy(f->name, names[p]);
     memcpy(f->color, colors[p], 3);
-    /* The original fixed layout. */
-    cfg_set_action(f, 1 * CFG_MATRIX_COLS + 2, ACT_UP);
-    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 1, ACT_LEFT);
-    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 2, ACT_DOWN);
-    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 3, ACT_RIGHT);
-    for (unsigned row = 0; row < 2; ++row)
-      for (unsigned col = 0; col < 6; ++col)
-        cfg_set_action(f, row * CFG_MATRIX_COLS + col + 8,
-                       ACT_BUTTON(row * 6 + col));
-    cfg_set_action(f, CFG_INPUT_NUNCHUK_C, ACT_BUTTON(12));
-    cfg_set_action(f, CFG_INPUT_NUNCHUK_Z, ACT_BUTTON(13));
+    cfg_set_action(f, 1 * CFG_MATRIX_COLS + 3, ACT_UP);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 2, ACT_LEFT);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 3, ACT_DOWN);
+    cfg_set_action(f, 2 * CFG_MATRIX_COLS + 4, ACT_RIGHT);
+    static const struct { uint8_t row, col, button; } keys[] = {
+        {0,11,12}, {0,12,6}, {0,13,7}, {1,9,2}, {1,10,3},
+        {1,11,4}, {1,12,5}, {2,9,0}, {2,10,1}, {2,11,10},
+        {2,12,11}, {3,12,8}, {3,13,9}, {4,5,4}, {4,6,10},
+        {4,8,0}, {4,9,1}};
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i)
+      cfg_set_action(f, keys[i].row * CFG_MATRIX_COLS + keys[i].col,
+                     ACT_BUTTON(keys[i].button));
+    cfg_set_action(f, CFG_INPUT_NUNCHUK_C, ACT_BUTTON(4));
+    cfg_set_action(f, CFG_INPUT_NUNCHUK_Z, ACT_BUTTON(10));
   }
 }
 

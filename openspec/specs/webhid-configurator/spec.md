@@ -7,11 +7,11 @@ Configure key mapping and named profiles of the SparrowS v3 gamepad from a brows
 ## Requirements
 
 ### Requirement: Profile-based mapping
-The firmware SHALL provide four named profiles that assign each physical key and Nunchuk C/Z to any combination of D-pad directions and buttons, and SHALL report the active profile; the default profile SHALL reproduce the previous fixed layout.
+The firmware SHALL provide four named profiles that assign each physical key and Nunchuk C/Z to any combination of D-pad directions and buttons, and SHALL report the active profile; default mappings SHALL match the documented layout.
 
 #### Scenario: Defaults
 - **WHEN** no valid configuration is stored
-- **THEN** the active profile maps keys exactly as the fixed layout and works without a Nunchuk.
+- **THEN** the active profile uses the documented default layout and works without a Nunchuk.
 
 ### Requirement: Safe persistence
 The firmware SHALL persist names, mappings and the active profile in flash so that a reset or power loss during a save leaves the previous valid configuration, and SHALL reject invalid data without changing it.

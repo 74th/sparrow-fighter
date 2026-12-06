@@ -70,6 +70,7 @@ static bool v1_convert(const record_v1_t *r, cfg_t *out) {
     return false;
   cfg_default(out);
   out->gamepad_mode = GAMEPAD_MODE_HID; /* v1 had no mode selection */
+  out->next_key = out->prev_key = KEY_NONE; /* v1 had no profile-switch keys */
   if (r->blob[0] >= CFG_PROFILES)
     return false;
   out->active = r->blob[0];

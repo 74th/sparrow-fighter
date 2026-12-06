@@ -56,11 +56,11 @@ static void test_crc_and_defaults(void) {
   assert(!cfg_validate(&bad));
   bad = c; cfg_set_action(&bad.profile[2], 0, 1u << 22); assert(!cfg_validate(&bad)); /* reserved bit */
   bad = c; cfg_set_action(&bad.profile[2], 0, 1u << 20); assert(!cfg_validate(&bad));
-  bad = c; cfg_set_action(&bad.profile[2], 0, ACT_UP | ACT_BUTTON(5)); assert(cfg_validate(&bad));
-  assert(c.next_key == KEY_NONE && c.prev_key == KEY_NONE);
+  bad = c; cfg_set_action(&bad.profile[2], 1, ACT_UP | ACT_BUTTON(5)); assert(cfg_validate(&bad));
+  assert(c.next_key == 0 && c.prev_key == KEY_NONE);
   /* fixed switch keys: must exist, differ, and carry no per-profile output */
   bad = c; bad.next_key = 4; bad.prev_key = 5; assert(cfg_validate(&bad));
-  bad.next_key = CFG_INPUT_NUNCHUK_C; assert(!cfg_validate(&bad)); /* C still has B13 */
+  bad.next_key = CFG_INPUT_NUNCHUK_C; assert(!cfg_validate(&bad)); /* C still has LB */
   for (unsigned i = 0; i < CFG_PROFILES; ++i) cfg_set_action(&bad.profile[i], CFG_INPUT_NUNCHUK_C, 0);
   assert(cfg_validate(&bad));
   bad = c; bad.next_key = 4 * 14; assert(!cfg_validate(&bad));        /* no key at (4,0) */
@@ -94,7 +94,7 @@ static void test_store_basic(void) {
   for (unsigned i = 1; i <= 40; ++i) { /* crosses sector switches repeatedly */
     c.active = i % 4;
     c.gamepad_mode = i % 2;
-    cfg_set_action(&c.profile[0], 0, i % 5);
+    cfg_set_action(&c.profile[0], 1, i % 5);
     assert(store_save(&ops, &c, &rev) && rev == i);
     assert(store_load(&ops, &l, &rev) == STORE_LOADED && rev == i);
     assert(memcmp(&l, &c, sizeof c) == 0);

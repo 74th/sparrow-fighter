@@ -58,7 +58,8 @@ try {
   await wait(async () => (await text("#status")).startsWith("接続済み"), "connected");
   const keyText = (i) => exec("return Array.from(document.querySelectorAll('[data-input=\"' + arguments[0] + '\"] .tok')).map((e) => e.textContent).join(',')", [i]);
   assert.equal(await exec("return document.querySelectorAll('#layout .key').length"), 62);
-  assert.equal(await keyText(16), "↑"); // row 1, col 2
+  assert.equal(await keyText(17), "↑"); // row 1, col 3
+  assert.equal(await keyText(0), "次P");
   // physical layout: thumb keys are rotated, wide keys are wider than one unit
   const style = (i, prop) => exec("return document.querySelector('[data-input=\"' + arguments[0] + '\"]').style[arguments[1]]", [i, prop]);
   assert.match(await style(59, "transform"), /rotate\(-15deg\)/); // row 4, col 3
@@ -100,19 +101,19 @@ try {
   assert.match(await text("#stick-validity"), /デッドゾーン/);
   await exec("const e = document.querySelector('#stick-0-deadzone'); e.value = 0; e.dispatchEvent(new Event('change', {bubbles:true}));");
   await exec("const e = document.querySelector('#gamepad-mode'); e.value = '1'; e.dispatchEvent(new Event('change', {bubbles:true}));");
-  assert.equal(await keyText(8), "A");
+  assert.equal(await keyText(37), "A");
   assert.match(await text('[data-fk="p16"]'), /A/);
   assert.deepEqual(await exec("return Array.from(document.querySelectorAll('#palette button[data-fk]')).filter(e => +e.dataset.fk.slice(1) >= 16 && +e.dataset.fk.slice(1) <= 524288).map(e => e.textContent)"), ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "LS", "RS", "Back", "Start", "Guide", "未対応 14", "未対応 15", "未対応 16"]);
   await exec("const e = document.querySelector('#gamepad-mode'); e.value = '0'; e.dispatchEvent(new Event('change', {bubbles:true}));");
 
   // select a key, give it several outputs -> unsaved
-  await click('[data-input="0"]');
+  await click('[data-input="1"]');
   await click('[data-fk="p524288"]');            // button 16
   await click('[data-fk="p1"]');                 // + up
   assert.equal(await text("#status"), "未保存の変更あり");
-  assert.equal(await keyText(0), "↑,B16");
+  assert.equal(await keyText(1), "↑,B16");
   await click('[data-fk="p1"]');                 // toggle up off again
-  assert.equal(await keyText(0), "B16");
+  assert.equal(await keyText(1), "B16");
   // a fixed, profile-independent switch key: clears its outputs everywhere, blocks assignment
   await click('[data-input="22"]');
   await click('[data-fk="sw-next"]');
@@ -134,7 +135,7 @@ try {
   assert.match(await text("#save-state"), /保存しました/);
   assert.equal(await exec("return new TextDecoder().decode(__mock.blob.subarray(4,4+15)).replace(/\\0+$/,'')"), "格闘ゲーム");
   assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+24, 4+27))"), [0x10, 0x20, 0x30]);
-  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+27, 4+30))"), [0x00, 0x00, 0x08]); // B16
+  assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(4+27+3, 4+30+3))"), [0x00, 0x00, 0x08]); // B16
   assert.deepEqual(await exec("return Array.from(__mock.blob.subarray(0, 3))"), [0, 22, 23]);               // active, next, prev
   assert.deepEqual(await exec("const o = 4 + 27 + 22 * 3; return Array.from(__mock.blob.subarray(o, o + 3))"), [0, 0, 0]);
   await shot("4-saved");

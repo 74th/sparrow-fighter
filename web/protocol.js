@@ -150,13 +150,13 @@ export const hexToColor = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2)
 /** The factory layout (must match cfg_default in firmware/config.c). */
 export function defaultProfile(name, index = 0) {
   const a = new Array(INPUTS).fill(ACT.NONE);
-  a[1 * COLS + 2] = ACT.UP;
-  a[2 * COLS + 1] = ACT.LEFT;
-  a[2 * COLS + 2] = ACT.DOWN;
-  a[2 * COLS + 3] = ACT.RIGHT;
-  for (let row = 0; row < 2; row++) for (let col = 0; col < 6; col++) a[row * COLS + col + 8] = buttonAction(row * 6 + col + 1);
-  a[INPUT_C] = buttonAction(13);
-  a[INPUT_Z] = buttonAction(14);
+  a[1 * COLS + 3] = ACT.UP;
+  a[2 * COLS + 2] = ACT.LEFT;
+  a[2 * COLS + 3] = ACT.DOWN;
+  a[2 * COLS + 4] = ACT.RIGHT;
+  for (const [row, col, button] of [[0,11,13], [0,12,7], [0,13,8], [1,9,3], [1,10,4], [1,11,5], [1,12,6], [2,9,1], [2,10,2], [2,11,11], [2,12,12], [3,12,9], [3,13,10], [4,5,5], [4,6,11], [4,8,1], [4,9,2]]) a[row * COLS + col] = buttonAction(button);
+  a[INPUT_C] = buttonAction(5);
+  a[INPUT_Z] = buttonAction(11);
   return { name, color: [...DEFAULT_COLORS[index]], actions: a };
 }
 

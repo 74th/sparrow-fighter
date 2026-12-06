@@ -27,21 +27,24 @@ int main(void) {
   const cfg_profile_t *pr = &cfg.profile[0];
   uint16_t r[5] = {0};
   debounce_t d = {0};
-  r[1] = 1u << 2;
-  r[2] = 1u << 3;
-  r[0] = 1u << 8;
+  r[1] = 1u << 3;
+  r[2] = (1u << 4) | (1u << 9);
   debounce_update(&d, r, 100);
   debounce_update(&d, r, 5099);
   assert(!d.stable[1]);
   debounce_update(&d, r, 5100);
   gamepad_report_t p = gamepad_map(pr, d.stable, true, 255, 0, true, true);
-  assert(p.hat == 2 && p.buttons == ((1u << 0) | (1u << 12) | (1u << 13)) &&
+  assert(p.hat == 2 && p.buttons == ((1u << 0) | (1u << 4) | (1u << 10)) &&
          p.x == 127 && p.y == 127);
-  r[2] |= (1u << 1) | (1u << 2);
+  r[2] |= (1u << 2) | (1u << 3);
   p = gamepad_map(pr, r, false, 255, 0, true, true);
   assert(p.hat == 0 && p.x == 0 && p.y == 0 && p.buttons == 1);
 
-  /* Default profile reproduces the old fixed layout for every cell. */
+  /* Screenshot default layout: every unlisted key produces no gamepad output. */
+  static const struct { unsigned row, col, button; } keys[] = {
+    {0,11,12}, {0,12,6}, {0,13,7}, {1,9,2}, {1,10,3}, {1,11,4},
+    {1,12,5}, {2,9,0}, {2,10,1}, {2,11,10}, {2,12,11}, {3,12,8},
+    {3,13,9}, {4,5,4}, {4,6,10}, {4,8,0}, {4,9,1}};
   for (unsigned row = 0; row < 5; ++row)
     for (unsigned col = 0; col < 14; ++col) {
       uint16_t m[5] = {0};
@@ -49,12 +52,12 @@ int main(void) {
       p = gamepad_map(pr, m, false, 128, 128, false, false);
       uint32_t want = 0;
       uint8_t hat = 0;
-      if (row < 2 && col >= 8)
-        want = 1u << (row * 6 + col - 8);
-      if (row == 1 && col == 2) hat = 1;
-      if (row == 2 && col == 3) hat = 3;
-      if (row == 2 && col == 2) hat = 5;
-      if (row == 2 && col == 1) hat = 7;
+      for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i)
+        if (row == keys[i].row && col == keys[i].col) want = 1u << keys[i].button;
+      if (row == 1 && col == 3) hat = 1;
+      if (row == 2 && col == 4) hat = 3;
+      if (row == 2 && col == 3) hat = 5;
+      if (row == 2 && col == 2) hat = 7;
       assert(p.buttons == want && p.hat == hat);
     }
   /* Keyboard-only: C/Z released without Nunchuk. */

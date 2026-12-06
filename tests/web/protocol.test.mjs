@@ -57,7 +57,7 @@ test("default blob equals firmware defaults; hello/load", async () => {
     assert.equal(config.mode, 1);
     assert.deepEqual(config.axes[0], {min: 43, center: 128, max: 213, deadzone: 10, saturation: 100});
     assert.equal(await dev.stick(), null);
-    assert.equal(config.nextKey, null); assert.equal(config.prevKey, null);
+    assert.equal(config.nextKey, 0); assert.equal(config.prevKey, null);
     const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
     config.profiles.forEach((p, i) => {
       assert.equal(p.name, names[i]);
@@ -118,7 +118,7 @@ test("firmware rejects invalid data the client would not send", async () => {
     assert.throws(() => P.encodeConfig(invalidMode), RangeError);
     const sw = structuredClone(bad); sw.nextKey = 4; sw.prevKey = 4;
     assert.throws(() => P.encodeConfig(sw), RangeError);              // same key twice
-    sw.prevKey = 22;                                                   // (1,8) carries button 7
+    sw.prevKey = 23;                                                   // (1,9) carries X
     assert.throws(() => P.encodeConfig(sw), RangeError);              // switch key must be unassigned
     sw.nextKey = 72;
     assert.throws(() => P.encodeConfig(sw), RangeError);

@@ -4,7 +4,7 @@
   const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
   const blob = new Uint8Array(BLOB);
   const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
-  blob[1] = 255; blob[2] = 255; blob[3] = 1; // no switch keys; XInput default
+  blob[1] = 0; blob[2] = 255; blob[3] = 1; // (0,0) switches profile; XInput default
   blob.set([43, 128, 213, 10, 100, 43, 128, 213, 10, 100], 976);
   const colors = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
   names.forEach((n, i) => {
@@ -12,9 +12,9 @@
     blob.set(new TextEncoder().encode(n), o);
     blob.set(colors[i], o + NAME);
     const a = (cell, v) => { const q = o + NAME + 3 + cell * 3; blob[q] = v & 255; blob[q + 1] = (v >> 8) & 255; blob[q + 2] = (v >> 16) & 255; };
-    a(1 * 14 + 2, 1); a(2 * 14 + 1, 4); a(2 * 14 + 2, 2); a(2 * 14 + 3, 8);
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) a(r * 14 + c + 8, 1 << (4 + r * 6 + c));
-    a(70, 1 << 16); a(71, 1 << 17);
+    a(1 * 14 + 3, 1); a(2 * 14 + 2, 4); a(2 * 14 + 3, 2); a(2 * 14 + 4, 8);
+    for (const [r, c, b] of [[0,11,12],[0,12,6],[0,13,7],[1,9,2],[1,10,3],[1,11,4],[1,12,5],[2,9,0],[2,10,1],[2,11,10],[2,12,11],[3,12,8],[3,13,9],[4,5,4],[4,6,10],[4,8,0],[4,9,1]]) a(r * 14 + c, 1 << (4 + b));
+    a(70, 1 << 8); a(71, 1 << 14);
   });
   let revision = 0, staged = null, running = 0;
   const state = { device: null, failNextCommit: false, sent: 0, stick: null };
