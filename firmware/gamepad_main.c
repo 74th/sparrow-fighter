@@ -195,6 +195,9 @@ int main(void) {
   uint64_t next_right = 0, next_report = 0;
   while (true) {
     tud_task();
+    proto.stick_valid = nunchuk.valid;
+    proto.stick_x = nunchuk.x;
+    proto.stick_y = nunchuk.y;
     /* Configuration requests are handled here, never in a USB callback, as a
      * save blocks for the duration of a flash erase/program. */
     if (response_pending) {
@@ -243,6 +246,8 @@ int main(void) {
           gamepad_map(&proto.live.profile[proto.running], debounce.stable,
                       nunchuk.valid, nunchuk.x, nunchuk.y,
                       nunchuk.c, nunchuk.z);
+      gamepad_calibrate_stick(&gamepad_report, proto.live.axis,
+                              nunchuk.valid, nunchuk.x, nunchuk.y);
       bool sent = boot_mode == GAMEPAD_MODE_XINPUT ? xinput_send(&gamepad_report) :
                   (tud_hid_ready() && tud_hid_report(0, &gamepad_report, sizeof gamepad_report));
       if (sent) next_report = now + 1000;

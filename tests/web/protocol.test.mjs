@@ -18,6 +18,16 @@ test("crc32 check value", () => {
   assert.equal(P.crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
 });
 
+test("axis calibration preserves defaults and respects limits", () => {
+  const a = {min: 1, center: 128, max: 255, deadzone: 0, saturation: 100};
+  for (let raw = 0; raw < 256; raw++) assert.equal(P.calibrateAxis(a, raw), Math.max(-127, raw - 128));
+  const adjusted = {min: 40, center: 130, max: 215, deadzone: 10, saturation: 80};
+  assert.equal(P.calibrateAxis(adjusted, 121), 0);
+  assert.equal(P.calibrateAxis(adjusted, 58), -127);
+  assert.equal(P.calibrateAxis(adjusted, 198), 127);
+  assert.equal(P.axisValid({...adjusted, saturation: 10}), false);
+});
+
 test("name encoding truncates on character boundaries", () => {
   assert.equal(P.encodeName("日本語日本語日本語").length, 21);
   assert.equal(P.clampName("日本語日本語日本語"), "日本語日本語日本語".slice(0, 7));
@@ -45,6 +55,8 @@ test("default blob equals firmware defaults; hello/load", async () => {
     assert.equal(info.storage, P.STORAGE.EMPTY);
     assert.equal(config.active, 0);
     assert.equal(config.mode, 1);
+    assert.deepEqual(config.axes[0], {min: 43, center: 128, max: 213, deadzone: 10, saturation: 100});
+    assert.equal(await dev.stick(), null);
     assert.equal(config.nextKey, null); assert.equal(config.prevKey, null);
     const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
     config.profiles.forEach((p, i) => {
@@ -66,6 +78,7 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     config.profiles[1].color = [1, 2, 3];
     config.active = 1;
     config.mode = 1;
+    config.axes[0] = {min: 35, center: 128, max: 214, deadzone: 5, saturation: 90};
     const rev = await dev.save(config, info.revision);
     assert.equal(rev, 1);
     // a second tab with the old revision cannot overwrite
@@ -82,6 +95,7 @@ test("save, reboot persistence, read-back and stale guard", async () => {
     assert.equal(info.revision, 2);
     assert.equal(config.active, 2);
     assert.equal(config.mode, 1);
+    assert.deepEqual(config.axes[0], {min: 35, center: 128, max: 214, deadzone: 5, saturation: 90});
     assert.equal(config.profiles[1].name, "格闘ゲーム");
     assert.equal(config.profiles[1].actions[0], P.buttonAction(16) | P.buttonAction(1) | P.ACT.UP);
     assert.equal(config.nextKey, 5); assert.equal(config.prevKey, P.INPUT_Z);
@@ -122,7 +136,7 @@ test("timeout then recovery; requests are serialized; disconnect rejects", async
   await withDevice(null, async (dev, hid) => {
     hid.drop = 1;
     await assert.rejects(dev.hello(), (e) => e.kind === "timeout");
-    assert.equal((await dev.hello()).version, 3);
+    assert.equal((await dev.hello()).version, 4);
     const all = await Promise.all([dev.hello(), dev.hello(), dev.hello()]);
     assert.equal(all.length, 3);
   }, {}, { timeoutMs: 200 });

@@ -1,5 +1,25 @@
 #include "gamepad_logic.h"
 
+int8_t gamepad_calibrate_axis(const cfg_axis_t *a, uint8_t raw) {
+  int delta = (int)raw - a->center;
+  if (!delta) return 0;
+  int sign = delta < 0 ? -1 : 1;
+  int distance = delta < 0 ? -delta : delta;
+  int range = delta < 0 ? a->center - a->min : a->max - a->center;
+  if (range <= 0 || a->deadzone >= a->saturation || a->saturation > 100) return 0;
+  int scaled = distance * 100 - range * a->deadzone;
+  if (scaled <= 0) return 0;
+  int denominator = range * (a->saturation - a->deadzone);
+  int output = scaled >= denominator ? 127 : scaled * 127 / denominator;
+  return (int8_t)(sign * output);
+}
+
+void gamepad_calibrate_stick(gamepad_report_t *report, const cfg_axis_t axis[2],
+                             bool valid, uint8_t x, uint8_t y) {
+  report->x = valid ? gamepad_calibrate_axis(&axis[0], x) : 0;
+  report->y = valid ? (int8_t)-gamepad_calibrate_axis(&axis[1], y) : 0;
+}
+
 void debounce_update(debounce_t *d, const uint16_t raw[5], uint64_t now) {
   for (unsigned r = 0; r < 5; ++r)
     for (unsigned c = 0; c < 14; ++c) {

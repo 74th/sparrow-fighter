@@ -26,4 +26,7 @@ int profile_switch_step(switch_state_t *state, uint8_t next_key, uint8_t prev_ke
 gamepad_report_t gamepad_map(const cfg_profile_t *profile,
                              const uint16_t rows[5], bool valid, uint8_t x,
                              uint8_t y, bool c, bool z);
+int8_t gamepad_calibrate_axis(const cfg_axis_t *axis, uint8_t raw);
+void gamepad_calibrate_stick(gamepad_report_t *report, const cfg_axis_t axis[2],
+                             bool valid, uint8_t x, uint8_t y);
 #endif

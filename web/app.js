@@ -8,7 +8,7 @@ const state = {
   phase: "disconnected", // disconnected | connecting | connected | lost
   busy: false,
   hid: null, dev: null,
-  revision: 0, saved: null, draft: null, running: 0, poll: null,
+  revision: 0, saved: null, draft: null, running: 0, poll: null, stickPoll: null, stickBusy: false, sample: null,
   editing: 0, selected: null, // selected input index
   flash: "", // transient result text
 };
@@ -16,7 +16,7 @@ const state = {
 // ---- helpers -----------------------------------------------------------------
 const clone = (c) => structuredClone(c);
 const dirty = () => state.draft && JSON.stringify(state.draft) !== JSON.stringify(state.saved);
-const draftValid = () => state.draft.profiles.every((p) => P.encodeName(p.name).length > 0);
+const draftValid = () => state.draft.profiles.every((p) => P.encodeName(p.name).length > 0) && state.draft.axes.every(P.axisValid);
 const xboxNames = ["A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT", "Guide", "未対応 14", "未対応 15", "未対応 16"];
 const buttonName = (n) => state.draft?.mode === 1 ? xboxNames[n - 1] : `ボタン ${n}`;
 
@@ -55,6 +55,59 @@ function showMessage(text, kind = "") {
 $("layout").style.setProperty("--lw", LAYOUT_SIZE.w);
 $("layout").style.setProperty("--lh", LAYOUT_SIZE.h);
 
+// Both raw axes increase toward positive XInput values; positive Y is up.
+const rawToSigned = (raw) => Math.max(-127, raw - 128) * 258;
+const signedToRaw = (value) => Math.max(0, Math.min(255, Math.round(128 + value / 258)));
+for (let i = 0; i < 2; ++i) {
+  const row = make("div", {className: "stick-axis"}, make("h3", {textContent: i ? "Y 軸" : "X 軸"}));
+  for (const [name, label, min, max, step] of [["negative", "負側の到達値", -32766, 32766, 258], ["positive", "正側の到達値", -32766, 32766, 258], ["center", "中心（生値）", 1, 254, 1], ["deadzone", "デッドゾーン %", 0, 99, 1], ["saturation", "サチュレーション %", 1, 100, 1]]) {
+    const field = make("input", {type: "number", min, max, step, id: `stick-${i}-${name}`});
+    const slider = make("input", {type: "range", min, max, step, id: `stick-${i}-${name}-slider`});
+    slider.setAttribute("aria-label", `${i ? "Y" : "X"} 軸 ${label} スライダー`);
+    const update = (source) => {
+      const a = state.draft.axes[i], value = Number(source.value);
+      if (!Number.isFinite(value) || source.value === "") return;
+      if (name === "negative" || name === "positive") {
+        const key = name === "negative" ? "min" : "max";
+        a[key] = signedToRaw(value);
+      } else a[name] = Math.round(value);
+      render();
+    };
+    field.onchange = () => update(field);
+    slider.oninput = () => update(slider);
+    const title = make("label", {htmlFor: field.id, textContent: label});
+    const controls = make("div", {className: "stick-control-inputs"}, slider, field);
+    row.append(make("div", {className: "stick-control"}, title, controls));
+  }
+  $("stick-fields").append(row);
+}
+
+function renderStick() {
+  if (!state.draft) return;
+  state.draft.axes.forEach((a, i) => {
+    const vals = {negative: rawToSigned(a.min), positive: rawToSigned(a.max), center: a.center, deadzone: a.deadzone, saturation: a.saturation};
+    for (const [k, v] of Object.entries(vals)) {
+      const field = $(`stick-${i}-${k}`);
+      if (document.activeElement !== field) field.value = v;
+      $(`stick-${i}-${k}-slider`).value = v;
+    }
+  });
+  const valid = state.draft.axes.every(P.axisValid);
+  $("stick-validity").textContent = valid ? "" : "中心は負側と正側の間、デッドゾーンはサチュレーション未満にしてください。";
+  const s = state.sample;
+  const connected = !!s && state.phase === "connected";
+  $("stick-plot").dataset.connected = String(connected);
+  $("stick-dot-raw").hidden = $("stick-dot-output").hidden = !connected;
+  if (!connected) { $("stick-live").textContent = "ヌンチャク未接続"; return; }
+  const x = P.calibrateAxis(state.draft.axes[0], s.x) * 258;
+  const y = P.calibrateAxis(state.draft.axes[1], s.y) * 258;
+  for (const [id, px, py] of [["stick-dot-raw", rawToSigned(s.x), rawToSigned(s.y)], ["stick-dot-output", x, y]]) {
+    $(id).style.left = `${50 + Math.max(-1, Math.min(1, px / 32766)) * 50}%`;
+    $(id).style.top = `${50 - Math.max(-1, Math.min(1, py / 32766)) * 50}%`;
+  }
+  $("stick-live").textContent = `生値 X ${s.x} / Y ${s.y}、未補正 X ${rawToSigned(s.x)} / Y ${rawToSigned(s.y)}、プレビュー X ${x} / Y ${y}`;
+}
+
 // ---- rendering ---------------------------------------------------------------
 function render() {
   const focusKey = document.activeElement?.dataset?.fk;
@@ -83,6 +136,7 @@ function render0() {
   $("intro").hidden = !!state.draft;
   $("editor").hidden = !state.draft;
   if (!state.draft) return;
+  renderStick();
   $("gamepad-mode").value = String(state.draft.mode);
 
   const act = state.draft.active;
@@ -126,7 +180,7 @@ function render0() {
   let ss = "保存済み", valid = draftValid();
   if (state.phase === "lost") ss = "切断されています。再接続してから保存してください。";
   else if (state.busy) ss = "処理中…";
-  else if (d) ss = valid ? "未保存の変更があります" : "名前が空のプロファイルがあります";
+  else if (d) ss = valid ? "未保存の変更があります" : "プロファイル名またはスティック校正値を確認してください";
   else if (state.flash) ss = state.flash;
   $("save-state").textContent = ss;
   $("save").disabled = !(connected && !state.busy && d && valid);
@@ -328,11 +382,18 @@ $("reload").onclick = () => {
 };
 
 // ---- connection --------------------------------------------------------------------
-function stopPolling() { clearInterval(state.poll); state.poll = null; }
+function stopPolling() { clearInterval(state.poll); clearInterval(state.stickPoll); state.poll = state.stickPoll = null; state.sample = null; }
 
 /** Shows the profile switched from the board and notices saves from elsewhere. */
 function startPolling() {
   stopPolling();
+  state.stickPoll = setInterval(async () => {
+    if (state.phase !== "connected" || state.busy || state.stickBusy || !state.dev) return;
+    state.stickBusy = true;
+    try { state.sample = await state.dev.stick(); renderStick(); }
+    catch (e) { state.sample = null; renderStick(); if (e instanceof P.ProtocolError && e.kind === "closed") lose(); }
+    finally { state.stickBusy = false; }
+  }, 250);
   state.poll = setInterval(async () => {
     if (state.phase !== "connected" || state.busy || !state.dev) return;
     try {

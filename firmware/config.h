@@ -33,6 +33,10 @@ typedef struct {
   uint8_t action[CFG_INPUTS * 3];
 } cfg_profile_t;
 
+typedef struct {
+  uint8_t min, center, max, deadzone, saturation;
+} cfg_axis_t;
+
 /* Serialized byte-for-byte as the protocol blob and the flash payload. */
 typedef struct {
   uint8_t active;
@@ -41,11 +45,12 @@ typedef struct {
   uint8_t next_key, prev_key;
   uint8_t gamepad_mode; /* zero in protocol-v2 records: HID */
   cfg_profile_t profile[CFG_PROFILES];
+  cfg_axis_t axis[2]; /* X, Y; raw input and percentage thresholds */
 } cfg_t;
 #define CFG_BLOB_SIZE sizeof(cfg_t)
-_Static_assert(sizeof(cfg_t) == 4 + CFG_PROFILES * (CFG_NAME_LEN + 3 + CFG_INPUTS * 3),
+_Static_assert(sizeof(cfg_t) == 4 + CFG_PROFILES * (CFG_NAME_LEN + 3 + CFG_INPUTS * 3) + 10,
                "cfg_t must be packed without padding");
-_Static_assert(sizeof(cfg_t) == 976, "protocol blob size");
+_Static_assert(sizeof(cfg_t) == 986, "protocol blob size");
 
 static inline uint32_t cfg_action(const cfg_profile_t *p, unsigned input) {
   const uint8_t *a = &p->action[input * 3];

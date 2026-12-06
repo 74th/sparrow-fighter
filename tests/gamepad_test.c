@@ -5,6 +5,25 @@
 int main(void) {
   cfg_t cfg;
   cfg_default(&cfg);
+  cfg_axis_t legacy = {1, 128, 255, 0, 100};
+  for (unsigned raw = 0; raw < 256; ++raw) {
+    int old = (int)raw - 128;
+    if (old < -127) old = -127;
+    assert(gamepad_calibrate_axis(&legacy, (uint8_t)raw) == old);
+  }
+  assert(gamepad_calibrate_axis(&cfg.axis[0], 43) == -127);
+  assert(gamepad_calibrate_axis(&cfg.axis[0], 213) == 127);
+  assert(gamepad_calibrate_axis(&cfg.axis[0], 136) == 0);
+  cfg_axis_t axis = {40, 130, 215, 10, 80};
+  assert(gamepad_calibrate_axis(&axis, 130) == 0);
+  assert(gamepad_calibrate_axis(&axis, 121) == 0);
+  assert(gamepad_calibrate_axis(&axis, 58) == -127);
+  assert(gamepad_calibrate_axis(&axis, 198) == 127);
+  assert(gamepad_calibrate_axis(&axis, 0) == -127);
+  assert(gamepad_calibrate_axis(&axis, 255) == 127);
+  gamepad_report_t centered = {.x = 10, .y = -10};
+  gamepad_calibrate_stick(&centered, cfg.axis, false, 0, 255);
+  assert(centered.x == 0 && centered.y == 0);
   const cfg_profile_t *pr = &cfg.profile[0];
   uint16_t r[5] = {0};
   debounce_t d = {0};

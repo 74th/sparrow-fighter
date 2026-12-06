@@ -1,10 +1,11 @@
-// Test-only WebHID mock with a tiny in-page implementation of protocol v3.
+// Test-only WebHID mock with a tiny in-page implementation of protocol v4.
 (() => {
-  const BLOB = 976, NAME = 24, INPUTS = 72, PSIZE = NAME + 3 + INPUTS * 3;
+  const BLOB = 986, NAME = 24, INPUTS = 72, PSIZE = NAME + 3 + INPUTS * 3;
   const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
   const blob = new Uint8Array(BLOB);
   const names = ["Default", "Profile 2", "Profile 3", "Profile 4"];
   blob[1] = 255; blob[2] = 255; blob[3] = 1; // no switch keys; XInput default
+  blob.set([43, 128, 213, 10, 100, 43, 128, 213, 10, 100], 976);
   const colors = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
   names.forEach((n, i) => {
     const o = 4 + i * PSIZE;
@@ -16,14 +17,14 @@
     a(70, 1 << 16); a(71, 1 << 17);
   });
   let revision = 0, staged = null, running = 0;
-  const state = { device: null, failNextCommit: false, sent: 0 };
+  const state = { device: null, failNextCommit: false, sent: 0, stick: null };
   const listeners = {};
   const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
   const w32 = (b, o, v) => { for (let i = 0; i < 4; i++) b[o + i] = (v >>> 8 * i) & 255; };
   function handle(q) {
     const r = new Uint8Array(64); r[0] = q[0]; r[1] = q[1];
     switch (q[0]) {
-      case 1: r.set([3, 4, 24, 5, 14, blob[0], revision ? 0 : 1, BLOB & 255, BLOB >> 8], 3); w32(r, 12, revision); r[16] = 48; r[17] = running; break;
+      case 1: r.set([4, 4, 24, 5, 14, blob[0], revision ? 0 : 1, BLOB & 255, BLOB >> 8], 3); w32(r, 12, revision); r[16] = 48; r[17] = running; break;
       case 2: { const off = q[2] | q[3] << 8, len = q[4]; r[3] = q[2]; r[4] = q[3]; r[5] = len; r.set(blob.subarray(off, off + len), 6); break; }
       case 3: if (u32(q, 2) !== revision) r[2] = 4; else staged = new Uint8Array(0); break;
       case 4: { const off = q[2] | q[3] << 8, len = q[4]; if (!staged) r[2] = 3; else if (off !== staged.length) r[2] = 2; else staged = Uint8Array.from([...staged, ...q.subarray(5, 5 + len)]); break; }
@@ -34,6 +35,7 @@
         else { blob.set(staged); revision++; w32(r, 3, revision); }
         break;
       case 6: if (u32(q, 2) !== revision) r[2] = 4; else if (q[6] > 3) r[2] = 2; else { blob[0] = q[6]; running = q[6]; revision++; w32(r, 3, revision); } break;
+      case 7: if (state.stick) r.set([1, state.stick.x, state.stick.y], 3); break;
       default: r[2] = 1;
     }
     return r;

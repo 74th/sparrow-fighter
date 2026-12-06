@@ -23,6 +23,10 @@ void proto_handle(proto_t *p, const uint8_t *req, uint8_t *resp) {
   resp[1] = req[1];
   uint8_t status = ST_OK;
   switch (cmd) {
+  case CMD_STICK:
+    resp[3] = p->stick_valid ? 1 : 0;
+    if (p->stick_valid) { resp[4] = p->stick_x; resp[5] = p->stick_y; }
+    break;
   case CMD_HELLO:
     resp[3] = PROTO_VERSION;
     resp[4] = CFG_PROFILES;

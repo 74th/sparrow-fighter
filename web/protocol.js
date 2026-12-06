@@ -1,4 +1,4 @@
-// Sparrow Fighter configuration protocol v3 (see firmware/config_proto.h).
+// Sparrow Fighter configuration protocol v4 (see firmware/config_proto.h).
 // DOM-free so that it can be tested in Node with a mock HIDDevice.
 
 export const FILTER = { vendorId: 0xcafe, productId: 0x4011, usagePage: 0xff5f, usage: 0x01 };
@@ -12,12 +12,12 @@ export const CELLS = ROWS * COLS;
 export const INPUTS = CELLS + 2; // + Nunchuk C, Z
 export const INPUT_C = CELLS;
 export const INPUT_Z = CELLS + 1;
-export const BLOB_SIZE = 4 + PROFILES * (NAME_LEN + 3 + INPUTS * 3);
+export const BLOB_SIZE = 4 + PROFILES * (NAME_LEN + 3 + INPUTS * 3) + 10;
 export const MAX_CHUNK = 48;
 
 // An input maps to a set of outputs: a 24-bit mask.
 export const ACT = { NONE: 0, UP: 1 << 0, DOWN: 1 << 1, LEFT: 1 << 2, RIGHT: 1 << 3, BUTTON_BASE: 4, BUTTON_COUNT: 16, VALID: 0x0fffff };
-export const CMD = { HELLO: 1, READ: 2, BEGIN: 3, WRITE: 4, COMMIT: 5, SET_ACTIVE: 6 };
+export const CMD = { HELLO: 1, READ: 2, BEGIN: 3, WRITE: 4, COMMIT: 5, SET_ACTIVE: 6, STICK: 7 };
 export const STATUS = { OK: 0, BAD_CMD: 1, BAD_ARG: 2, BAD_STATE: 3, STALE: 4, INVALID: 5, FLASH: 6 };
 export const STORAGE = { LOADED: 0, EMPTY: 1, RECOVERED: 2 };
 
@@ -48,6 +48,18 @@ export function crc32(bytes) {
 
 export const actionValid = (a) => Number.isInteger(a) && a >= 0 && (a & ~ACT.VALID) === 0;
 export const buttonAction = (n) => 1 << (ACT.BUTTON_BASE + n - 1); // n: 1-based
+export const axisValid = (a) => [a.min, a.center, a.max, a.deadzone, a.saturation].every(Number.isInteger) &&
+  a.min >= 0 && a.min < a.center && a.center < a.max && a.max <= 255 &&
+  a.deadzone >= 0 && a.deadzone < a.saturation && a.saturation <= 100;
+export function calibrateAxis(a, raw) {
+  if (!axisValid(a)) return 0;
+  const delta = raw - a.center;
+  if (!delta) return 0;
+  const range = delta < 0 ? a.center - a.min : a.max - a.center;
+  const scaled = Math.abs(delta) * 100 - range * a.deadzone;
+  if (scaled <= 0) return 0;
+  return Math.sign(delta) * Math.min(127, Math.floor(scaled * 127 / (range * (a.saturation - a.deadzone))));
+}
 
 // ---- names -----------------------------------------------------------------
 
@@ -99,6 +111,8 @@ export function encodeConfig(config) {
       out[p++] = a & 0xff; out[p++] = (a >> 8) & 0xff; out[p++] = (a >> 16) & 0xff;
     }
   }
+  if (!Array.isArray(config.axes) || config.axes.length !== 2 || !config.axes.every(axisValid)) throw new RangeError("スティック校正値が不正です");
+  for (const a of config.axes) for (const k of ["min", "center", "max", "deadzone", "saturation"]) out[p++] = a[k];
   return out;
 }
 
@@ -124,7 +138,9 @@ export function decodeConfig(blob) {
   if (blob[0] >= PROFILES) throw new ProtocolError("有効プロファイルが不正です");
   const key = (v) => { if (v === 0xff) return null; if (v >= INPUTS) throw new ProtocolError("切替キーが不正です"); return v; };
   if (blob[3] > 1) throw new ProtocolError("ゲームパッドモードが不正です");
-  return { active: blob[0], nextKey: key(blob[1]), prevKey: key(blob[2]), mode: blob[3], profiles };
+  const axes = Array.from({length: 2}, () => ({ min: blob[p++], center: blob[p++], max: blob[p++], deadzone: blob[p++], saturation: blob[p++] }));
+  if (!axes.every(axisValid)) throw new ProtocolError("スティック校正値が不正です");
+  return { active: blob[0], nextKey: key(blob[1]), prevKey: key(blob[2]), mode: blob[3], profiles, axes };
 }
 
 export const DEFAULT_COLORS = [[0, 80, 255], [0, 200, 60], [255, 120, 0], [220, 0, 160]];
@@ -232,10 +248,16 @@ export class ConfigDevice {
       version: r[3], profiles: r[4], nameLen: r[5], rows: r[6], cols: r[7],
       active: r[8], storage: r[9], blobSize: r[10] | (r[11] << 8), revision: u32(r, 12), maxChunk: r[16], running: r[17],
     };
-    if (info.version !== 3) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェア（UF2）とこのページを同じ版に更新してください`);
+    if (info.version !== 4) throw new ProtocolError(`未対応のプロトコルバージョンです (${info.version})。ファームウェア（UF2）とこのページを同じ版に更新してください`);
     if (info.profiles !== PROFILES || info.nameLen !== NAME_LEN || info.rows !== ROWS || info.cols !== COLS || info.blobSize !== BLOB_SIZE || info.maxChunk < 1 || info.maxChunk > MAX_CHUNK || info.running >= PROFILES)
       throw new ProtocolError("デバイスの構成がこのページと一致しません");
     return info;
+  }
+
+  async stick() {
+    const r = await this.request(CMD.STICK);
+    if (r[3] > 1) throw new ProtocolError("スティック応答が不正です");
+    return r[3] ? {x: r[4], y: r[5]} : null;
   }
 
   async readBlob() {

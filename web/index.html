@@ -34,7 +34,7 @@
   </section>
 
   <div id="editor" hidden>
-    <section class="card">
+<section class="card">
       <h2>ゲームパッドモード</h2>
       <label class="field">出力方式
         <select id="gamepad-mode"><option value="0">USB HID</option><option value="1">XInput（Windows）</option></select>
@@ -74,12 +74,29 @@
         <span class="nlabel">ヌンチャク（未接続なら無効）</span>
         <button id="key-c" type="button" class="key round"></button>
         <button id="key-z" type="button" class="key round"></button>
-        <span class="hint">スティックは固定です。</span>
+        <span class="hint">スティックは左スティックに割り当てられます。</span>
       </div>
       <div id="picker" class="picker" role="group" aria-labelledby="picker-title">
         <h3 id="picker-title">選択中: 未選択</h3>
         <div id="palette" class="palette"></div>
       </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-stick">
+      <h2 id="h-stick">スティックの校正</h2>
+      <p class="hint">左右・上下に倒したときの入力の到達値を指定します。入力値は XInput 相当の符号付き値で、約 258 刻みです。デッドゾーンとサチュレーションは各方向の可動域に対する割合です。</p>
+      <div class="stick-preview">
+        <div class="stick-plot" id="stick-plot" role="img" aria-label="スティックの位置。数値は隣のライブ表示にあります。" data-connected="false">
+          <span class="stick-axis-label stick-axis-x">X</span><span class="stick-axis-label stick-axis-y">Y</span>
+          <span class="stick-dot stick-dot-raw" id="stick-dot-raw" hidden></span>
+          <span class="stick-dot stick-dot-output" id="stick-dot-output" hidden></span>
+        </div>
+        <div><p id="stick-live" role="status">ヌンチャク未接続</p>
+          <p class="hint stick-legend"><span class="legend-raw">●</span> 未補正 <span class="legend-output">●</span> プレビュー</p>
+          <p class="hint">プレビューは未保存の値を反映します。ゲームへの出力は保存後に変わります。</p></div>
+      </div>
+      <div id="stick-fields"></div>
+      <p id="stick-validity" class="hint"></p>
     </section>
 
     <section class="card savebar" aria-label="保存">

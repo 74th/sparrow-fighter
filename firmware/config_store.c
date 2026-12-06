@@ -2,7 +2,9 @@
 #include <string.h>
 
 #define MAGIC 0x43505353u /* "SSPC" */
-#define VERSION 2u
+#define VERSION 3u
+#define V2_VERSION 2u
+#define V2_BLOB 976u
 #define V1_VERSION 1u
 #define V1_STRIDE 512u
 
@@ -40,6 +42,16 @@ static bool record_valid(const record_t *r) {
          r->size == sizeof(cfg_t) && r->seq != 0 && r->seq != 0xffffffffu &&
          r->crc == cfg_crc32(r, offsetof(record_t, crc)) &&
          cfg_validate(&r->cfg);
+}
+
+/* v2 records have the same record size and CRC position but shorter payload. */
+static bool v2_convert(const record_t *r, cfg_t *out) {
+  if (r->magic != MAGIC || r->version != V2_VERSION || r->size != V2_BLOB ||
+      r->seq == 0 || r->seq == 0xffffffffu ||
+      r->crc != cfg_crc32(r, offsetof(record_t, crc))) return false;
+  cfg_default(out);
+  memcpy(out, &r->cfg, V2_BLOB);
+  return cfg_validate(out);
 }
 
 static uint32_t v1_action(uint8_t a) {
@@ -94,6 +106,8 @@ static void scan(const store_ops_t *ops, scan_t *s) {
         memcpy(&r, base + off, sizeof r);
         if (record_valid(&r)) {
           c = r.cfg, seq = r.seq, end = off + STORE_RECORD_SIZE;
+        } else if (v2_convert(&r, &c)) {
+          seq = r.seq, end = off + STORE_RECORD_SIZE;
         }
       }
       if (!seq) {

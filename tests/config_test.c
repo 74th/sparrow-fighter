@@ -49,7 +49,7 @@ static void test_crc_and_defaults(void) {
   cfg_t c;
   cfg_default(&c);
   assert(cfg_validate(&c));
-  assert(sizeof(cfg_t) == 976);
+  assert(sizeof(cfg_t) == 986);
   /* every mapped default cell exists physically */
   cfg_t bad = c;
   cfg_set_action(&bad.profile[0], 4 * 14 + 0, ACT_UP); /* no key at (4,0) */
@@ -68,6 +68,9 @@ static void test_crc_and_defaults(void) {
   bad = c; bad.next_key = bad.prev_key = 4; assert(!cfg_validate(&bad));
   bad = c; bad.gamepad_mode = GAMEPAD_MODE_XINPUT; assert(cfg_validate(&bad));
   bad.gamepad_mode = 2; assert(!cfg_validate(&bad));
+  bad = c; bad.axis[0].min = bad.axis[0].center; assert(!cfg_validate(&bad));
+  bad = c; bad.axis[1].saturation = bad.axis[1].deadzone; assert(!cfg_validate(&bad));
+  bad = c; bad.axis[1].saturation = 101; assert(!cfg_validate(&bad));
   bad = c; bad.prev_key = 2 * 14 + 2; assert(!cfg_validate(&bad));    /* has a D-pad action */
   bad = c; bad.active = 4; assert(!cfg_validate(&bad));
   bad = c; memset(bad.profile[1].name, 'a', CFG_NAME_LEN); assert(!cfg_validate(&bad));
@@ -152,6 +155,27 @@ static void test_store_corruption(void) {
   assert(store_load(&ops, &l, &rev) == STORE_LOADED);
 }
 
+
+/* A v2 record keeps the same journal CRC location and old 976-byte payload. */
+static void test_v2_migration(void) {
+  sim_t s; sim_blank(&s); store_ops_t ops = ops_for(&s);
+  cfg_t old, loaded; cfg_default(&old);
+  old.gamepad_mode = GAMEPAD_MODE_HID;
+  strcpy(old.profile[0].name, "Legacy");
+  uint8_t record[STORE_RECORD_SIZE] = {0};
+  record[0] = 0x53; record[1] = 0x53; record[2] = 0x50; record[3] = 0x43;
+  record[4] = 2; record[6] = 0xd0; record[7] = 0x03; record[8] = 1;
+  memcpy(record + 12, &old, 976);
+  uint32_t crc = cfg_crc32(record, STORE_RECORD_SIZE - 4);
+  for (unsigned i = 0; i < 4; ++i) record[STORE_RECORD_SIZE - 4 + i] = (uint8_t)(crc >> (8 * i));
+  memcpy(s.mem, record, sizeof record);
+  uint32_t revision;
+  assert(store_load(&ops, &loaded, &revision) == STORE_LOADED && revision == 1);
+  assert(!strcmp(loaded.profile[0].name, "Legacy") && loaded.gamepad_mode == GAMEPAD_MODE_HID);
+  assert(loaded.axis[0].min == 43 && loaded.axis[0].center == 128 && loaded.axis[0].max == 213 && loaded.axis[0].deadzone == 10);
+  assert(store_save(&ops, &loaded, &revision) && revision == 2);
+  assert(store_load(&ops, &old, &revision) == STORE_LOADED && !memcmp(&old, &loaded, sizeof old));
+}
 
 /* ---- v1 migration ---- */
 typedef struct {
@@ -245,23 +269,27 @@ static void test_proto(void) {
   store_ops_t ops = ops_for(&s);
   proto_t p; proto_init(&p, &ops);
   uint8_t r[64];
+  assert(call(&p, r, CMD_STICK, 0, 0) == ST_OK && r[3] == 0 && r[4] == 0 && r[5] == 0);
+  p.stick_valid = true; p.stick_x = 20; p.stick_y = 240;
+  assert(call(&p, r, CMD_STICK, 0, 0) == ST_OK && r[3] == 1 && r[4] == 20 && r[5] == 240);
+  p.stick_valid = false;
   assert(call(&p, r, CMD_HELLO, 0, 0) == ST_OK);
   assert(r[3] == PROTO_VERSION && r[17] == 0 && r[4] == 4 && r[5] == 24 && r[6] == 5 && r[7] == 14 && r[8] == 0 &&
-         r[9] == STORE_EMPTY && r[10] + (r[11] << 8) == 976 && g32(r + 12) == 0 && r[16] == 48);
+         r[9] == STORE_EMPTY && r[10] + (r[11] << 8) == CFG_BLOB_SIZE && g32(r + 12) == 0 && r[16] == 48);
   /* read whole blob */
   cfg_t def; cfg_default(&def);
-  uint8_t blob[976];
-  for (unsigned off = 0; off < 976; off += 48) {
-    unsigned n = 976 - off < 48 ? 976 - off : 48;
+  uint8_t blob[CFG_BLOB_SIZE];
+  for (unsigned off = 0; off < CFG_BLOB_SIZE; off += 48) {
+    unsigned n = CFG_BLOB_SIZE - off < 48 ? CFG_BLOB_SIZE - off : 48;
     uint8_t a[3] = {off & 0xff, off >> 8, n};
     assert(call(&p, r, CMD_READ, a, 3) == ST_OK && r[5] == n);
     memcpy(blob + off, r + 6, n);
   }
-  assert(!memcmp(blob, &def, 976));
+  assert(!memcmp(blob, &def, CFG_BLOB_SIZE));
   /* bounds */
   { uint8_t a[3] = {0, 0, 0}; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG);
     a[2] = 49; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG);
-    a[0] = 0xd0; a[1] = 3; a[2] = 1; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); /* past the end */
+    a[0] = CFG_BLOB_SIZE & 255; a[1] = CFG_BLOB_SIZE >> 8; a[2] = 1; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); /* past the end */
     a[0] = 0xff; a[1] = 0xff; a[2] = 48; assert(call(&p, r, CMD_READ, a, 3) == ST_BAD_ARG); }
   assert(call(&p, r, 99, 0, 0) == ST_BAD_CMD);
   { uint8_t d[1] = {0}; assert(write_chunk(&p, 0, d, 1) == ST_BAD_STATE); }
@@ -289,14 +317,14 @@ static void test_proto(void) {
     assert(write_chunk(&p, 48, d, 48) == ST_BAD_ARG);   /* gap */
     assert(write_chunk(&p, 0, d, 49) == ST_BAD_ARG);    /* oversize */
     assert(write_chunk(&p, 0, d, 0) == ST_BAD_ARG);
-    uint8_t cm[10] = {0}; p32(cm, p.revision); cm[4] = 976 & 255; cm[5] = 976 >> 8;
+    uint8_t cm[10] = {0}; p32(cm, p.revision); cm[4] = CFG_BLOB_SIZE & 255; cm[5] = CFG_BLOB_SIZE >> 8;
     assert(call(&p, r, CMD_COMMIT, cm, 10) == ST_BAD_ARG); /* incomplete */ }
   /* invalid contents / bad crc */
   { cfg_t bad = c; cfg_set_action(&bad.profile[0], 3, 1u << 23);
     assert(save_blob(&p, &bad, p.revision, p.revision) == ST_INVALID);
     uint8_t a[16] = {0}; p32(a, p.revision); assert(call(&p, r, CMD_BEGIN, a, 4) == ST_OK);
-    for (unsigned off = 0; off < 976; off += 48) { unsigned n = 976 - off < 48 ? 976 - off : 48; write_chunk(&p, off, (uint8_t *)&c + off, n); }
-    p32(a, p.revision); a[4] = 976 & 255; a[5] = 976 >> 8; p32(a + 6, 1234);
+    for (unsigned off = 0; off < CFG_BLOB_SIZE; off += 48) { unsigned n = CFG_BLOB_SIZE - off < 48 ? CFG_BLOB_SIZE - off : 48; write_chunk(&p, off, (uint8_t *)&c + off, n); }
+    p32(a, p.revision); a[4] = CFG_BLOB_SIZE & 255; a[5] = CFG_BLOB_SIZE >> 8; p32(a + 6, 1234);
     assert(call(&p, r, CMD_COMMIT, a, 10) == ST_BAD_ARG); }
   /* set active */
   { uint8_t a[5]; uint32_t rev = p.revision; p32(a, rev); a[4] = 7;
@@ -316,6 +344,7 @@ int main(void) {
   test_store_basic();
   test_store_power_loss();
   test_store_corruption();
+  test_v2_migration();
   test_migration();
   test_proto();
   puts("config tests passed");

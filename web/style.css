@@ -71,3 +71,19 @@ input, select { background: var(--bg); border: 1px solid var(--line); border-rad
 .field input[type=color] { min-width: 3.5rem; padding: .1rem; height: 2.4rem; }
 .swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid var(--line); margin-right: .4rem; vertical-align: -.1rem; }
 .key[data-kind="switch"] { background: repeating-linear-gradient(45deg, var(--none), var(--none) 4px, var(--dpad) 4px, var(--dpad) 8px); }
+.stick-preview { display: flex; align-items: center; gap: 1.4rem; flex-wrap: wrap; margin: 1rem 0 1.25rem; }
+.stick-plot { position: relative; flex: 0 0 auto; width: min(12rem, 75vw); aspect-ratio: 1; margin: .5rem; border: 1px solid var(--line); border-radius: .4rem; background: linear-gradient(to right, transparent calc(50% - .5px), var(--line) calc(50% - .5px), var(--line) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(to bottom, transparent calc(50% - .5px), var(--line) calc(50% - .5px), var(--line) calc(50% + .5px), transparent calc(50% + .5px)), var(--bg); }
+.stick-plot::after { content: ""; position: absolute; inset: 0; border: 1px dashed var(--line); border-radius: 50%; pointer-events: none; }
+.stick-plot[data-connected="false"] { opacity: .5; }
+.stick-axis-label { position: absolute; color: var(--muted); font-size: .75rem; line-height: 1; }
+.stick-axis-x { right: .2rem; top: calc(50% + .2rem); } .stick-axis-y { top: .2rem; left: calc(50% + .2rem); }
+.stick-dot { position: absolute; z-index: 1; width: .8rem; height: .8rem; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.stick-dot-raw { width: 1.1rem; height: 1.1rem; background: var(--surface); border: 2px solid var(--muted); }
+.stick-dot-output { width: .65rem; height: .65rem; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.legend-raw { color: var(--muted); } .legend-output { color: var(--accent); margin-left: .8rem; }
+.stick-axis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem 1.1rem; margin-top: 1rem; }
+.stick-axis h3 { grid-column: 1 / -1; margin: 0; }
+.stick-control { min-width: 0; color: var(--muted); font-size: .875rem; }
+.stick-control-inputs { display: flex; gap: .5rem; align-items: center; }
+.stick-control-inputs input[type="range"] { flex: 1 1 5rem; min-width: 0; padding: 0; accent-color: var(--accent); border: 0; background: transparent; }
+.stick-control-inputs input[type="number"] { flex: 0 0 6rem; width: 6rem; min-width: 0; color: var(--text); }
