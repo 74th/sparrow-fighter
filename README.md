@@ -15,11 +15,9 @@ BOOTH でキットを購入できます。
 - [SparrowS v3 自作キーボードキット](https://74th.booth.pm/items/6655442)
 - [半組立済・SparrowS v3 自作キーボードキット](https://74th.booth.pm/items/6726537)
 
-## ダウンロードして使う
+## ファームウェアの書き込み
 
 通常は [最新の GitHub Release](https://github.com/74th/sparrow-fighter/releases/latest) から `sparrows_v3_gamepad.uf2` をダウンロードしてください。自分でビルドする場合は、後半の「ゲームパッド用 UF2 をビルドする」を参照してください。
-
-## 書き込んで使う
 
 1. USB を抜いた状態で、SparrowS v3 の左右基板を接続します。右基板には既存の CH32V003 ファームウェアを使います。
 2. 左基板の BOOT を押しながら USB で PC に接続し、`RPI-RP2` ドライブにゲームパッド用 UF2 をコピーします。
